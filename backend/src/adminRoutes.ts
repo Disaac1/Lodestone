@@ -67,7 +67,7 @@ const upload = multer({
       cb(null, CUSTOM_WORLDS_DIR);
     },
     filename: (req, file, cb) => {
-      cb(null, file.originalname);
+      cb(null, path.basename(file.originalname));
     }
   }),
   fileFilter: (req, file, cb) => {
@@ -144,12 +144,23 @@ router.get('/rooms', (req: Request, res: Response) => {
       ORDER BY r.created_at DESC
     `).all() as any[];
 
+    const allUsers = db.prepare(`
+      SELECT id, room_code, name, games, is_ready, is_connected, updated_at
+      FROM Users
+    `).all() as any[];
+
+    const usersByRoom = new Map<string, any[]>();
+    for (const u of allUsers) {
+      let list = usersByRoom.get(u.room_code);
+      if (!list) {
+        list = [];
+        usersByRoom.set(u.room_code, list);
+      }
+      list.push(u);
+    }
+
     const enrichedRooms = rooms.map(room => {
-      const users = db.prepare(`
-        SELECT id, name, games, is_ready, is_connected, updated_at 
-        FROM Users 
-        WHERE room_code = ?
-      `).all(room.code) as any[];
+      const users = usersByRoom.get(room.code) || [];
 
       const isServerRunning = activeServers.has(room.code);
       const serverDetails = activeServers.get(room.code);

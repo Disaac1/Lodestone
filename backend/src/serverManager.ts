@@ -21,6 +21,7 @@ export interface ActiveServer {
 }
 
 export const activeServers = new Map<string, ActiveServer>();
+const reservedPorts = new Set<number>();
 
 let onRoomStateBroadcast: ((roomCode: string) => void) | null = null;
 let onChecksBroadcast: ((roomCode: string) => void) | null = null;
@@ -47,11 +48,14 @@ const AP_MAX_PORT = parseInt(process.env.AP_MAX_PORT || '38010', 10);
 export function getFreePort(startPort: number = AP_START_PORT): Promise<number> {
   const activePorts = new Set(Array.from(activeServers.values()).map(s => s.port));
   let candidate = startPort;
-  while (activePorts.has(candidate) && candidate <= AP_MAX_PORT) {
+  while ((activePorts.has(candidate) || reservedPorts.has(candidate)) && candidate <= AP_MAX_PORT) {
     candidate++;
   }
   if (candidate > AP_MAX_PORT) {
     console.warn(`[Port Manager] All ports in pool ${AP_START_PORT}-${AP_MAX_PORT} are busy. Searching above max range...`);
+    while (activePorts.has(candidate) || reservedPorts.has(candidate)) {
+      candidate++;
+    }
   }
   return new Promise((resolve) => {
     const server = net.createServer();
@@ -59,6 +63,7 @@ export function getFreePort(startPort: number = AP_START_PORT): Promise<number> 
       resolve(getFreePort(candidate + 1));
     });
     server.listen(candidate, () => {
+      reservedPorts.add(candidate);
       server.close(() => {
         resolve(candidate);
       });
@@ -76,12 +81,25 @@ export function killRoomServer(roomCode: string): void {
     if (server.statusInterval) {
       clearInterval(server.statusInterval);
     }
+    activeServers.delete(roomCode);
+    reservedPorts.delete(server.port);
     try {
-      server.child.kill();
+      const child = server.child;
+      child.kill();
+      if (child.exitCode === null && !child.killed) {
+        const forceKillTimer = setTimeout(() => {
+          if (child.exitCode === null) {
+            try {
+              child.kill('SIGKILL');
+            } catch {}
+          }
+        }, 5000);
+        if (forceKillTimer.unref) forceKillTimer.unref();
+        child.once('exit', () => clearTimeout(forceKillTimer));
+      }
     } catch (e) {
       console.error(`Failed to kill server process for room ${roomCode}:`, e);
     }
-    activeServers.delete(roomCode);
   }
 }
 
@@ -163,6 +181,9 @@ export async function startCentralServer(roomCode: string, zipName: string): Pro
   const multidataPath = path.join(outputsDir, multidataFile);
   const saveFilePath = path.join(outputsDir, `${roomCode}.apsave`);
   const port = await getFreePort(AP_START_PORT);
+  let child: ChildProcess;
+  let statusInterval: NodeJS.Timeout | undefined;
+  try {
   const publicHost = process.env.PUBLIC_HOST || 'localhost';
 
   let roomServerIp: string | null = null;
@@ -207,7 +228,7 @@ export async function startCentralServer(roomCode: string, zipName: string): Pro
   const multiServerScript = path.join(BACKEND_ROOT, 'archipelago_core', 'MultiServer.py');
 
   console.log(`Starting Central Archipelago Server for room ${roomCode} on port ${port} using ${pythonExe} ${prefixArgs.join(' ')}...`);
-  const child = spawn(pythonExe, [
+  child = spawn(pythonExe, [
     ...prefixArgs,
     '-u',
     multiServerScript,
@@ -226,9 +247,9 @@ export async function startCentralServer(roomCode: string, zipName: string): Pro
     });
   }
 
-  const statusInterval = setInterval(() => {
+  statusInterval = setInterval(() => {
     const server = activeServers.get(roomCode);
-    if (server && server.child && server.child.stdin && !server.child.stdin.destroyed) {
+    if (server && server.child === child && server.child.stdin && !server.child.stdin.destroyed) {
       try {
         server.child.stdin.write('/status\n');
       } catch (err: any) {
@@ -238,6 +259,12 @@ export async function startCentralServer(roomCode: string, zipName: string): Pro
   }, 20000);
 
   activeServers.set(roomCode, { child, port, saveFilePath, statusInterval });
+  reservedPorts.delete(port);
+  } catch (spawnErr) {
+    if (statusInterval) clearInterval(statusInterval);
+    reservedPorts.delete(port);
+    throw spawnErr;
+  }
 
   // Initialize checks metadata immediately
   fetchRoomChecks(roomCode).then((checks) => {
@@ -251,12 +278,17 @@ export async function startCentralServer(roomCode: string, zipName: string): Pro
     }
   });
 
-  child.stdout.on('data', (data) => {
-    const text = data.toString();
-    const cleanText = text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+  let stdoutRemainder = '';
+  child.stdout?.on('data', (data) => {
+    const rawChunk = data.toString().replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+    stdoutRemainder += rawChunk;
+    const splitLines = stdoutRemainder.split(/\r?\n/);
+    stdoutRemainder = splitLines.pop() || '';
+    const cleanText = splitLines.join('\n');
+    if (!cleanText.trim()) return;
 
     // Filter routine /status spam from console output and server log broadcasts
-    const rawLines: string[] = cleanText.split(/\r?\n/).map((l: string) => l.trim()).filter(Boolean);
+    const rawLines: string[] = splitLines.map((l: string) => l.trim()).filter(Boolean);
     const nonStatusLines = rawLines.filter((l: string) => 
       !l.startsWith('Player Status on team') &&
       !/has\s+\d+\s+connection[s]?.*?\s+\(\d+\/\d+\)/.test(l) &&
@@ -274,7 +306,7 @@ export async function startCentralServer(roomCode: string, zipName: string): Pro
     // If an item was found or sent, immediately request status update without waiting for timer
     if (/found their|sent .* to|collected|received/i.test(cleanText)) {
       const server = activeServers.get(roomCode);
-      if (server && server.child && server.child.stdin && !server.child.stdin.destroyed) {
+      if (server && server.child === child && server.child.stdin && !server.child.stdin.destroyed) {
         try {
           server.child.stdin.write('/status\n');
         } catch {}
@@ -327,7 +359,7 @@ export async function startCentralServer(roomCode: string, zipName: string): Pro
     }
   });
 
-  child.stderr.on('data', (data) => {
+  child.stderr?.on('data', (data) => {
     const errText = data.toString().trim();
     console.error(`[AP Server ${roomCode} Error]: ${errText}`);
     if (onServerLogBroadcast && errText) {
@@ -337,8 +369,11 @@ export async function startCentralServer(roomCode: string, zipName: string): Pro
 
   child.on('close', (code) => {
     console.log(`AP Server for room ${roomCode} exited with code ${code}`);
-    clearInterval(statusInterval);
-    activeServers.delete(roomCode);
+    if (statusInterval) clearInterval(statusInterval);
+    reservedPorts.delete(port);
+    if (activeServers.get(roomCode)?.child === child) {
+      activeServers.delete(roomCode);
+    }
   });
 
   // Broadcast updated room state

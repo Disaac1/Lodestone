@@ -11,7 +11,8 @@ const YAML_NULL_VALUE: String = "null"
 const YAML_TRUE_VALUE: String = "true"
 const YAML_FALSE_VALUE: String = "false"
 
-const YAML_SPECIAL_CHARACTERS: Array[String] = [":", "{", "}", "[", "]", "#", "-", "?"]
+const YAML_SPECIAL_CHARACTERS: Array[String] = [":", "{", "}", "[", "]", "#", ",", "&", "*", "!", "|", ">", "'", "\"", "%", "@", "`", "\\", "\n", "\r", "\t"]
+const YAML_RESERVED_WORDS: Array[String] = ["true", "false", "null", "yes", "no", "on", "off", "~"]
 
 
 # =====================================================================
@@ -110,13 +111,14 @@ static func _determine_primary_active_game(selected_games: Array, active_config_
 
 static func _build_yaml_header(player_name: String, active_game_title: String) -> String:
 	var header_lines: String = ""
-	header_lines += "description: Compiled options for " + player_name + " via Wayfinder\n"
-	header_lines += "name: " + player_name + "\n"
-	header_lines += "game: " + active_game_title + "\n"
+	var clean_desc_name: String = player_name.replace("\n", " ").replace("\r", " ")
+	header_lines += "description: " + _format_string_value("Compiled options for " + clean_desc_name + " via Wayfinder") + "\n"
+	header_lines += "name: " + _format_string_value(player_name) + "\n"
+	header_lines += "game: " + _format_string_value(active_game_title) + "\n"
 	return header_lines
 
 static func _build_game_options_block(game_title: String, game_options: Dictionary) -> String:
-	var block_output: String = game_title + ":\n"
+	var block_output: String = _format_string_value(game_title) + ":\n"
 	if game_options.is_empty():
 		block_output += "  " + YAML_EMPTY_DICT + "\n"
 		return block_output
@@ -126,7 +128,7 @@ static func _build_game_options_block(game_title: String, game_options: Dictiona
 		if (game_title == "Pokemon Red and Blue" or game_title == "Pokemon Red Blue" or game_title == "Pokemon Red" or game_title == "Pokemon Blue") and str(option_name) == "trainersanity":
 			if raw_option_value is bool:
 				raw_option_value = 317 if raw_option_value else 0
-		block_output += "  " + str(option_name) + ": " + format_yaml_value(raw_option_value, DEFAULT_OPTION_INDENT) + "\n"
+		block_output += "  " + _format_string_value(str(option_name)) + ": " + format_yaml_value(raw_option_value, DEFAULT_OPTION_INDENT) + "\n"
 		
 	return block_output
 
@@ -166,16 +168,21 @@ static func _format_string_value(text_value: String) -> String:
 		return "\"\""
 		
 	var requires_quotes: bool = false
-	for special_char in YAML_SPECIAL_CHARACTERS:
-		if special_char in text_value:
-			requires_quotes = true
-			break
-			
-	if not requires_quotes and (text_value.begins_with("-") or text_value.begins_with("?")):
+	if text_value.begins_with(" ") or text_value.ends_with(" ") or text_value.begins_with("-") or text_value.begins_with("?"):
 		requires_quotes = true
+	elif YAML_RESERVED_WORDS.has(text_value.to_lower()):
+		requires_quotes = true
+	elif text_value.is_valid_int() or text_value.is_valid_float():
+		requires_quotes = true
+	else:
+		for special_char in YAML_SPECIAL_CHARACTERS:
+			if special_char in text_value:
+				requires_quotes = true
+				break
 		
 	if requires_quotes:
-		return "\"" + text_value.replace("\"", "\\\"") + "\""
+		var escaped: String = text_value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+		return "\"" + escaped + "\""
 	return text_value
 
 static func _format_array_value(array_value: Array, indent_level: int) -> String:
@@ -196,5 +203,5 @@ static func _format_dictionary_value(dict_value: Dictionary, indent_level: int) 
 	var formatted_result: String = ""
 	for dict_key in dict_value.keys():
 		var entry_val: Variant = dict_value[dict_key]
-		formatted_result += "\n" + indentation_spaces + str(dict_key) + ": " + format_yaml_value(entry_val, indent_level + SUB_OPTION_INDENT_STEP)
+		formatted_result += "\n" + indentation_spaces + _format_string_value(str(dict_key)) + ": " + format_yaml_value(entry_val, indent_level + SUB_OPTION_INDENT_STEP)
 	return formatted_result

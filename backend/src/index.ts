@@ -96,7 +96,7 @@ app.get('/health', (req, res) => {
 });
 
 // Clear options and games cache manually
-app.all('/api/cache/clear', (req, res) => {
+app.all('/api/cache/clear', localhostOnly, (req, res) => {
   clearCache();
   res.json({ success: true, message: 'Caches cleared successfully' });
 });
@@ -127,7 +127,47 @@ server.on('upgrade', (req, clientSocket, head) => {
       return;
     }
 
-    const targetSocket = net.connect(targetPort, '127.0.0.1', () => {
+    const targetSocket = net.connect(targetPort, '127.0.0.1');
+    let proxyCleanedUp = false;
+    let heartbeatInterval: NodeJS.Timeout | null = null;
+
+    const cleanup = () => {
+      if (proxyCleanedUp) {
+        return;
+      }
+      proxyCleanedUp = true;
+      if (heartbeatInterval) {
+        clearInterval(heartbeatInterval);
+        heartbeatInterval = null;
+      }
+      console.log(`[ARCHIPELAGO_GAME_PROXY] Closing proxied game connection for ${roomIdentifier} (local port ${targetPort})`);
+      if (!targetSocket.destroyed) {
+        targetSocket.destroy();
+      }
+      if (!clientSocket.destroyed) {
+        clientSocket.destroy();
+      }
+    };
+
+    targetSocket.on('error', (err) => {
+      console.warn(`[ARCHIPELAGO_GAME_PROXY] Error connecting to local AP server on port ${targetPort}:`, err.message);
+      if (!clientSocket.destroyed && !targetSocket.writableFinished && !proxyCleanedUp) {
+        try {
+          clientSocket.write('HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\n\r\nArchipelago server unavailable\r\n');
+        } catch {}
+      }
+      cleanup();
+    });
+
+    clientSocket.on('error', (err: any) => {
+      console.warn(`[ARCHIPELAGO_GAME_PROXY] Client socket error on port ${targetPort}:`, err.message);
+      cleanup();
+    });
+
+    clientSocket.on('close', cleanup);
+    targetSocket.on('close', cleanup);
+
+    targetSocket.on('connect', () => {
       const socket = clientSocket as net.Socket;
       if (typeof socket.setKeepAlive === 'function') socket.setKeepAlive(true, 10000);
       if (typeof socket.setNoDelay === 'function') socket.setNoDelay(true);
@@ -161,47 +201,19 @@ server.on('upgrade', (req, clientSocket, head) => {
       // Start 15-second active WebSocket Ping heartbeat to prevent Cloudflare Tunnel idle timeouts (100s limit)
       // RFC 6455 unmasked Ping frame: 0x89 (FIN + Opcode 0x9), 0x00 (Payload length 0)
       const PING_FRAME = Buffer.from([0x89, 0x00]);
-      let proxyCleanedUp = false;
-      const heartbeatInterval = setInterval(() => {
+      heartbeatInterval = setInterval(() => {
         if (!clientSocket.destroyed && clientSocket.writable) {
           try {
             clientSocket.write(PING_FRAME);
           } catch (e) {
-            clearInterval(heartbeatInterval);
+            if (heartbeatInterval) clearInterval(heartbeatInterval);
           }
         } else {
-          clearInterval(heartbeatInterval);
+          if (heartbeatInterval) clearInterval(heartbeatInterval);
         }
       }, 15000);
 
-      const cleanup = () => {
-        if (proxyCleanedUp) {
-          return;
-        }
-        proxyCleanedUp = true;
-        clearInterval(heartbeatInterval);
-        console.log(`[ARCHIPELAGO_GAME_PROXY] Closing proxied game connection for ${roomIdentifier} (local port ${targetPort})`);
-        if (!targetSocket.destroyed) {
-          targetSocket.destroy();
-        }
-        if (!clientSocket.destroyed) {
-          clientSocket.destroy();
-        }
-      };
-
-      targetSocket.on('error', (err) => {
-        console.warn(`[ARCHIPELAGO_GAME_PROXY] Error connecting to local AP server on port ${targetPort}:`, err.message);
-        cleanup();
-      });
-
-      clientSocket.on('error', (err: any) => {
-        console.warn(`[ARCHIPELAGO_GAME_PROXY] Client socket error on port ${targetPort}:`, err.message);
-        cleanup();
-      });
-
       console.log(`[ARCHIPELAGO_GAME_PROXY] Game connection established for ${roomIdentifier} (local port ${targetPort})`);
-      clientSocket.on('close', cleanup);
-      targetSocket.on('close', cleanup);
     });
   } else {
     // Normal Wayfinder Lobby WebSocket upgrade

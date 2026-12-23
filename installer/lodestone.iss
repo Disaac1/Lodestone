@@ -8,6 +8,9 @@
 #ifndef MyAppVersion
 #define MyAppVersion "1.2.0"
 #endif
+#ifndef MyAppFileVersion
+#define MyAppFileVersion "1.2.0.0"
+#endif
 #define MyAppPublisher "Lodestone"
 #define MyAppExeName "Lodestone.exe"
 #define MyAppPckName "Lodestone.pck"
@@ -30,7 +33,7 @@ SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion={#MyAppVersion}.0
+VersionInfoVersion={#MyAppFileVersion}
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Setup
 VersionInfoTextVersion={#MyAppVersion}
@@ -58,31 +61,28 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// Clean up any obsolete user:// cached update.pck from prior versions on fresh major install
+procedure CleanUpdaterArtifacts(UserDataPath: String);
+begin
+  DeleteFile(UserDataPath + '\update.pck');
+  DeleteFile(UserDataPath + '\update_staged.pck');
+  DeleteFile(UserDataPath + '\update_meta.json');
+  DeleteFile(UserDataPath + '\update.pck.tmp');
+  DeleteFile(UserDataPath + '\update_meta.json.tmp');
+  DeleteFile(UserDataPath + '\replace_base_pck.cmd');
+  DeleteFile(UserDataPath + '\replace_base_pck.log');
+end;
+
+// Clean up any obsolete user:// cached updater artifacts from prior versions on fresh/major install
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  UserDataPath: String;
+  AppDir: String;
 begin
   if CurStep = ssPostInstall then
   begin
-    UserDataPath := ExpandConstant('{userappdata}\Godot\app_userdata\Lodestone');
-    if FileExists(UserDataPath + '\update.pck') then
-    begin
-      DeleteFile(UserDataPath + '\update.pck');
-    end;
-    if FileExists(UserDataPath + '\update_meta.json') then
-    begin
-      DeleteFile(UserDataPath + '\update_meta.json');
-    end;
-
-    UserDataPath := ExpandConstant('{userappdata}\Godot\app_userdata\Wayfinder');
-    if FileExists(UserDataPath + '\update.pck') then
-    begin
-      DeleteFile(UserDataPath + '\update.pck');
-    end;
-    if FileExists(UserDataPath + '\update_meta.json') then
-    begin
-      DeleteFile(UserDataPath + '\update_meta.json');
-    end;
+    CleanUpdaterArtifacts(ExpandConstant('{userappdata}\Godot\app_userdata\Lodestone'));
+    CleanUpdaterArtifacts(ExpandConstant('{userappdata}\Godot\app_userdata\Wayfinder'));
+    AppDir := ExpandConstant('{app}');
+    DeleteFile(AppDir + '\Lodestone.pck.update');
+    DeleteFile(AppDir + '\Wayfinder.pck.update');
   end;
 end;

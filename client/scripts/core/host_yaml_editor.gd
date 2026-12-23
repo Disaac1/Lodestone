@@ -112,8 +112,8 @@ static func format_yaml_value(val: Variant) -> String:
 		return s
 	if s.is_valid_int() or s.is_valid_float():
 		return s
-	# Enclose strings in quotes, escaping internal quotes
-	var escaped: String = s.replace("\"", "\\\"")
+	# Enclose strings in quotes, escaping backslashes, quotes, and control characters
+	var escaped: String = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
 	return "\"" + escaped + "\""
 
 # =====================================================================
@@ -145,23 +145,27 @@ func _parse_line(raw_line: String) -> LineEntry:
 		entry.comment = stripped
 		return entry
 
-	# Detect `key: value` or `key:` line
-	var colon_idx: int = clean.find(":")
+	# Detect `key: value` or `key:` line while respecting quoted keys
+	var colon_idx: int = _find_unquoted_char(clean, ":")
 	if colon_idx != -1:
 		var potential_key: String = clean.substr(0, colon_idx).strip_edges()
-		# Valid YAML key cannot contain whitespace
-		if not potential_key.contains(" ") and not potential_key.contains("\t"):
-			entry.key = potential_key
+		var unquoted_key: String = potential_key
+		if (potential_key.begins_with("\"") and potential_key.ends_with("\"")) or (potential_key.begins_with("'") and potential_key.ends_with("'")):
+			unquoted_key = potential_key.substr(1, potential_key.length() - 2)
+		# Valid unquoted YAML key cannot contain whitespace
+		if unquoted_key != "" and (potential_key != unquoted_key or (not potential_key.contains(" ") and not potential_key.contains("\t"))):
+			entry.key = unquoted_key
 			var rest: String = clean.substr(colon_idx + 1).strip_edges()
 			
-			# Check for inline comments (e.g. `value # comment`)
-			var hash_pos: int = rest.find(" #")
+			# Check for inline comments outside of quotes (e.g. `value # comment`)
+			var hash_pos: int = _find_inline_comment(rest)
 			if hash_pos != -1:
 				entry.val = rest.substr(0, hash_pos).strip_edges()
-				entry.comment = rest.substr(hash_pos)
+				var raw_comment: String = rest.substr(hash_pos)
+				entry.comment = raw_comment if raw_comment.begins_with(" ") else " " + raw_comment
 			elif rest.begins_with("#"):
 				entry.val = ""
-				entry.comment = rest
+				entry.comment = " " + rest
 			else:
 				entry.val = rest
 			return entry
@@ -169,6 +173,50 @@ func _parse_line(raw_line: String) -> LineEntry:
 	# Fallback for unrecognized line format
 	entry.val = stripped
 	return entry
+
+func _find_unquoted_char(text: String, target: String) -> int:
+	var quote_char: String = ""
+	var escaped: bool = false
+	for i in range(text.length()):
+		var ch: String = text[i]
+		if escaped:
+			escaped = false
+			continue
+		if quote_char == "\"" and ch == "\\":
+			escaped = true
+			continue
+		if quote_char != "":
+			if ch == quote_char:
+				quote_char = ""
+			continue
+		if ch == "\"" or ch == "'":
+			quote_char = ch
+			continue
+		if ch == target:
+			return i
+	return -1
+
+func _find_inline_comment(rest: String) -> int:
+	var quote_char: String = ""
+	var escaped: bool = false
+	for i in range(rest.length()):
+		var ch: String = rest[i]
+		if escaped:
+			escaped = false
+			continue
+		if quote_char == "\"" and ch == "\\":
+			escaped = true
+			continue
+		if quote_char != "":
+			if ch == quote_char:
+				quote_char = ""
+			continue
+		if ch == "\"" or ch == "'":
+			quote_char = ch
+			continue
+		if ch == "#" and i > 0 and (rest[i - 1] == " " or rest[i - 1] == "\t"):
+			return i - 1
+	return -1
 
 ## Recursively finds or inserts keys in the YAML line range [start_idx, end_idx]
 func _set_recursive(start_idx: int, end_idx: int, parent_indent: int, path: Array[String], formatted_val: String) -> void:

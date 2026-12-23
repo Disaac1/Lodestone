@@ -48,12 +48,17 @@ interface GitHubRelease {
 }
 
 let cachedRelease: { release: GitHubRelease; timestamp: number } | null = null;
+let inFlightReleaseFetch: Promise<GitHubRelease | null> | null = null;
 const GITHUB_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const GITHUB_FETCH_TIMEOUT_MS = 15_000;
 
 export async function fetchLatestGitHubRelease(forceRefresh = false, tag?: string): Promise<GitHubRelease | null> {
   const now = Date.now();
   if (!forceRefresh && !tag && cachedRelease && (now - cachedRelease.timestamp) < GITHUB_CACHE_TTL_MS) {
     return cachedRelease.release;
+  }
+  if (!tag && !forceRefresh && inFlightReleaseFetch) {
+    return inFlightReleaseFetch;
   }
 
   const endpoint = tag
@@ -70,22 +75,39 @@ export async function fetchLatestGitHubRelease(forceRefresh = false, tag?: strin
     headers['Authorization'] = `Bearer ${githubToken}`;
   }
 
-  try {
-    const res = await fetch(endpoint, { headers });
+  const doFetch = async (): Promise<GitHubRelease | null> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), GITHUB_FETCH_TIMEOUT_MS);
+    try {
+      const res = await fetch(endpoint, { headers, signal: controller.signal });
 
-    if (!res.ok) {
-      console.warn(`[GitHub Releases] API returned HTTP ${res.status} for ${endpoint}`);
+      if (!res.ok) {
+        console.warn(`[GitHub Releases] API returned HTTP ${res.status} for ${endpoint}`);
+        return cachedRelease ? cachedRelease.release : null;
+      }
+
+      const data = await res.json() as GitHubRelease;
+      cachedRelease = { release: data, timestamp: Date.now() };
+      console.log(`[GitHub Releases] Cached release: ${data.tag_name} (${data.name})`);
+      return data;
+    } catch (err: any) {
+      console.warn('[GitHub Releases] Error fetching release:', err.message);
       return cachedRelease ? cachedRelease.release : null;
+    } finally {
+      clearTimeout(timeout);
     }
+  };
 
-    const data = await res.json() as GitHubRelease;
-    cachedRelease = { release: data, timestamp: now };
-    console.log(`[GitHub Releases] Cached release: ${data.tag_name} (${data.name})`);
-    return data;
-  } catch (err: any) {
-    console.warn('[GitHub Releases] Error fetching release:', err.message);
-    return cachedRelease ? cachedRelease.release : null;
+  if (tag) {
+    return doFetch();
   }
+  const promise = doFetch();
+  inFlightReleaseFetch = promise;
+  return promise.finally(() => {
+    if (inFlightReleaseFetch === promise) {
+      inFlightReleaseFetch = null;
+    }
+  });
 }
 
 // Background polling: keep the release metadata fresh every 10 minutes
@@ -417,8 +439,11 @@ router.post('/upload-pck', localhostOnly, upload.single('pck'), (req: Request, r
   const newVersion = req.body.version || '1.0.1';
   const notes = req.body.notes || 'Automated update';
 
+  const pckTempPath = `${PCK_FILE}.${process.pid}.${Date.now()}.tmp`;
+  const versionTempPath = `${VERSION_FILE}.${process.pid}.${Date.now()}.tmp`;
   try {
-    fs.writeFileSync(PCK_FILE, req.file.buffer);
+    fs.writeFileSync(pckTempPath, req.file.buffer);
+    fs.renameSync(pckTempPath, PCK_FILE);
 
     const sigResult = signBuffer(req.file.buffer);
 
@@ -432,13 +457,21 @@ router.post('/upload-pck', localhostOnly, upload.single('pck'), (req: Request, r
       sha256: sigResult ? sigResult.sha256 : '',
       signature: sigResult ? sigResult.signature : ''
     };
-    fs.writeFileSync(VERSION_FILE, JSON.stringify(versionData, null, 2), 'utf8');
+    fs.writeFileSync(versionTempPath, JSON.stringify(versionData, null, 2), 'utf8');
+    fs.renameSync(versionTempPath, VERSION_FILE);
 
     console.log(`[Update Manager] Published digitally signed client update: v${newVersion} (${req.file.buffer.length} bytes)`);
     res.json({ success: true, version: versionData });
   } catch (err: any) {
     console.error('[Update Manager] Failed to save .pck update:', err);
     res.status(500).json({ error: err.message });
+  } finally {
+    if (fs.existsSync(pckTempPath)) {
+      try { fs.unlinkSync(pckTempPath); } catch {}
+    }
+    if (fs.existsSync(versionTempPath)) {
+      try { fs.unlinkSync(versionTempPath); } catch {}
+    }
   }
 });
 

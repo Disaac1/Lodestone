@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { addLog } from './logger.js';
+import { localhostOnly } from './adminRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,7 +66,7 @@ clientLogRouter.post('/', (req: Request, res: Response) => {
 });
 
 // Admin endpoint to view recent client reports
-clientLogRouter.get('/recent', (req: Request, res: Response) => {
+clientLogRouter.get('/recent', localhostOnly, (req: Request, res: Response) => {
   try {
     if (!fs.existsSync(CLIENT_REPORTS_DIR)) {
       return res.json({ reports: [] });
@@ -87,7 +88,7 @@ clientLogRouter.get('/recent', (req: Request, res: Response) => {
 });
 
 // Admin endpoint to read a specific client report
-clientLogRouter.get('/report/:filename', (req: Request, res: Response) => {
+clientLogRouter.get('/report/:filename', localhostOnly, (req: Request, res: Response) => {
   try {
     const rawName = path.basename(req.params.filename as string);
     const targetPath = path.join(CLIENT_REPORTS_DIR, rawName);

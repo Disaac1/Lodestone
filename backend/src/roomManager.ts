@@ -53,6 +53,32 @@ const activeConnections = new Map<string, WebSocket>();
 // Map of WebSocket -> metadata (userId and roomCode)
 const connectionMetadata = new Map<WebSocket, { userId: string; roomCode: string }>();
 
+// Single-flight guard for auto-starting MultiServer per room
+const startingServers = new Map<string, Promise<void>>();
+
+function sanitizeForLog(obj: any): any {
+  if (!obj || typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) return obj.map(sanitizeForLog);
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === 'yaml' && typeof v === 'string') {
+      out[k] = `<yaml: ${v.length} chars>`;
+    } else if (k === 'players' && Array.isArray(v)) {
+      out[k] = v.map((p: any) => {
+        if (p && typeof p === 'object' && typeof p.yaml === 'string') {
+          return { ...p, yaml: `<yaml: ${p.yaml.length} chars>` };
+        }
+        return sanitizeForLog(p);
+      });
+    } else if (v && typeof v === 'object') {
+      out[k] = sanitizeForLog(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 // Periodic WebSocket heartbeat keep-alive every 20 seconds
 // Sends ping frames to all active clients to keep Cloudflare tunnel and local connections alive
 setInterval(() => {
@@ -173,25 +199,38 @@ async function ensureServerRunning(roomCode: string) {
   if (activeServers.has(roomCode)) {
     return;
   }
-  
-  // Check if session is locked/checked out
-  const session = db.prepare("SELECT locked_by FROM Sessions WHERE room_code = ?").get(roomCode) as { locked_by: string | null } | undefined;
-  if (session && session.locked_by) {
-    console.log(`Archipelago session for room ${roomCode} is currently checked out by ${session.locked_by}. Auto-start skipped.`);
-    return;
+  const inFlight = startingServers.get(roomCode);
+  if (inFlight) {
+    return inFlight;
   }
 
-  const room = db.prepare("SELECT seed_status, seed_zip_name, hosting_mode FROM Rooms WHERE code = ?").get(roomCode) as { seed_status: string; seed_zip_name: string | null; hosting_mode: string } | undefined;
-  if (room && !getHostingProvider(room.hosting_mode).managesLocalProcess) {
-    return;
-  }
-  if (room && room.seed_status === 'done' && room.seed_zip_name) {
-    console.log(`Archipelago server is not running for room ${roomCode} but seed is done. Auto-starting...`);
-    try {
-      await startCentralServer(roomCode, room.seed_zip_name);
-    } catch (e) {
-      console.error(`Failed to automatically start server for room ${roomCode}:`, e);
+  const startPromise = (async () => {
+    // Check if session is locked/checked out
+    const session = db.prepare("SELECT locked_by FROM Sessions WHERE room_code = ?").get(roomCode) as { locked_by: string | null } | undefined;
+    if (session && session.locked_by) {
+      console.log(`Archipelago session for room ${roomCode} is currently checked out by ${session.locked_by}. Auto-start skipped.`);
+      return;
     }
+
+    const room = db.prepare("SELECT seed_status, seed_zip_name, hosting_mode FROM Rooms WHERE code = ?").get(roomCode) as { seed_status: string; seed_zip_name: string | null; hosting_mode: string } | undefined;
+    if (room && !getHostingProvider(room.hosting_mode).managesLocalProcess) {
+      return;
+    }
+    if (room && room.seed_status === 'done' && room.seed_zip_name) {
+      console.log(`Archipelago server is not running for room ${roomCode} but seed is done. Auto-starting...`);
+      try {
+        await startCentralServer(roomCode, room.seed_zip_name);
+      } catch (e) {
+        console.error(`Failed to automatically start server for room ${roomCode}:`, e);
+      }
+    }
+  })();
+
+  startingServers.set(roomCode, startPromise);
+  try {
+    await startPromise;
+  } finally {
+    startingServers.delete(roomCode);
   }
 }
 
@@ -349,7 +388,12 @@ async function handleGenerateSeed(ws: WebSocket) {
   }
 
   try {
-    db.prepare("UPDATE Rooms SET seed_status = 'generating', updated_at = CURRENT_TIMESTAMP WHERE code = ?").run(roomCode);
+    const claimResult = db.prepare(
+      "UPDATE Rooms SET seed_status = 'generating', updated_at = CURRENT_TIMESTAMP WHERE code = ? AND seed_status = 'idle'"
+    ).run(roomCode);
+    if (claimResult.changes === 0) {
+      return sendToSocket(ws, { type: 'error', message: 'Seed generation is already in progress or completed for this room' });
+    }
     console.log(`Room ${roomCode} seed status updated to generating.`);
     broadcastRoomState(roomCode);
 
@@ -468,29 +512,6 @@ export function handleConnection(ws: WebSocket) {
     (ws as any).isAlive = true;
   });
 
-function sanitizeForLog(obj: any): any {
-  if (!obj || typeof obj !== 'object') return obj;
-  if (Array.isArray(obj)) return obj.map(sanitizeForLog);
-  const out: Record<string, any> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (k === 'yaml' && typeof v === 'string') {
-      out[k] = `<yaml: ${v.length} chars>`;
-    } else if (k === 'players' && Array.isArray(v)) {
-      out[k] = v.map((p: any) => {
-        if (p && typeof p === 'object' && typeof p.yaml === 'string') {
-          return { ...p, yaml: `<yaml: ${p.yaml.length} chars>` };
-        }
-        return sanitizeForLog(p);
-      });
-    } else if (v && typeof v === 'object') {
-      out[k] = sanitizeForLog(v);
-    } else {
-      out[k] = v;
-    }
-  }
-  return out;
-}
-
   ws.on('message', (rawData) => {
     try {
       const data: ClientMessage = JSON.parse(rawData.toString());
@@ -530,6 +551,10 @@ function sanitizeForLog(obj: any): any {
 
         case 'kick_player':
           handleKickPlayer(ws, data.targetUserId);
+          break;
+
+        case 'leave_room' as any:
+          handleDisconnect(ws);
           break;
 
         default:
@@ -662,11 +687,15 @@ function handleJoinRoom(ws: WebSocket, roomCode: string, playerName: string) {
 
     console.log(`Player ${playerName} (${userId}) joined room ${roomCode}`);
 
-    const roomInfo = db.prepare("SELECT seed_status, seed_zip_name, seed_spoiler_name, tunnel_url FROM Rooms WHERE code = ?").get(roomCode) as {
+    const roomInfo = db.prepare("SELECT seed_status, seed_zip_name, seed_spoiler_name, tunnel_url, hosting_mode, hosting_status, hosting_room_url, hosting_server_url FROM Rooms WHERE code = ?").get(roomCode) as {
       seed_status: 'idle' | 'generating' | 'done';
       seed_zip_name: string | null;
       seed_spoiler_name: string | null;
       tunnel_url: string | null;
+      hosting_mode: 'wayfinder_backend' | 'archipelago_gg';
+      hosting_status: string | null;
+      hosting_room_url: string | null;
+      hosting_server_url: string | null;
     } | undefined;
     const session = db.prepare("SELECT locked_by FROM Sessions WHERE room_code = ?").get(roomCode) as { locked_by: string | null } | undefined;
     const players = getRoomState(roomCode);
@@ -679,6 +708,10 @@ function handleJoinRoom(ws: WebSocket, roomCode: string, playerName: string) {
       seedZipName: roomInfo ? roomInfo.seed_zip_name : null,
       seedSpoilerName: roomInfo ? roomInfo.seed_spoiler_name : null,
       tunnelUrl: roomInfo ? roomInfo.tunnel_url : null,
+      hostingMode: roomInfo?.hosting_mode || 'wayfinder_backend',
+      hostingStatus: roomInfo?.hosting_status || null,
+      hostingRoomUrl: roomInfo?.hosting_room_url || null,
+      hostingServerUrl: roomInfo?.hosting_server_url || null,
       lockedBy: session ? session.locked_by : null,
       checks: roomChecksCache.get(roomCode) || null
     });
@@ -719,11 +752,15 @@ function handleReconnect(ws: WebSocket, userId: string, roomCode: string) {
 
     console.log(`Player ${user.name} (${userId}) reconnected to room ${roomCode}`);
 
-    const roomInfo = db.prepare("SELECT seed_status, seed_zip_name, seed_spoiler_name, tunnel_url FROM Rooms WHERE code = ?").get(roomCode) as {
+    const roomInfo = db.prepare("SELECT seed_status, seed_zip_name, seed_spoiler_name, tunnel_url, hosting_mode, hosting_status, hosting_room_url, hosting_server_url FROM Rooms WHERE code = ?").get(roomCode) as {
       seed_status: 'idle' | 'generating' | 'done';
       seed_zip_name: string | null;
       seed_spoiler_name: string | null;
       tunnel_url: string | null;
+      hosting_mode: 'wayfinder_backend' | 'archipelago_gg';
+      hosting_status: string | null;
+      hosting_room_url: string | null;
+      hosting_server_url: string | null;
     } | undefined;
     const session = db.prepare("SELECT locked_by FROM Sessions WHERE room_code = ?").get(roomCode) as { locked_by: string | null } | undefined;
     const players = getRoomState(roomCode);
@@ -736,6 +773,10 @@ function handleReconnect(ws: WebSocket, userId: string, roomCode: string) {
       seedZipName: roomInfo ? roomInfo.seed_zip_name : null,
       seedSpoilerName: roomInfo ? roomInfo.seed_spoiler_name : null,
       tunnelUrl: roomInfo ? roomInfo.tunnel_url : null,
+      hostingMode: roomInfo?.hosting_mode || 'wayfinder_backend',
+      hostingStatus: roomInfo?.hosting_status || null,
+      hostingRoomUrl: roomInfo?.hosting_room_url || null,
+      hostingServerUrl: roomInfo?.hosting_server_url || null,
       lockedBy: session ? session.locked_by : null,
       checks: roomChecksCache.get(roomCode) || null
     });

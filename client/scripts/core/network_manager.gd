@@ -383,6 +383,7 @@ func set_hosting_mode(mode: String) -> Dictionary:
 	if room_code == "" or user_id == "":
 		return {"error": "Not connected to a room"}
 	var http = HTTPRequest.new()
+	http.timeout = 15.0
 	add_child(http)
 	var url = get_http_url() + "/api/rooms/" + room_code.uri_encode() + "/hosting/mode"
 	var headers = ["Content-Type: application/json"]
@@ -403,6 +404,7 @@ func set_hosting_mode(mode: String) -> Dictionary:
 
 func cleanup_test_room(code: String) -> Dictionary:
 	var http = HTTPRequest.new()
+	http.timeout = 15.0
 	add_child(http)
 	var url = get_http_url() + "/api/test/cleanup"
 	var headers = ["Content-Type: application/json"]
@@ -424,6 +426,7 @@ func cleanup_test_room(code: String) -> Dictionary:
 func delete_room(code: String, u_id: String = "") -> Dictionary:
 	var target_uid: String = u_id if u_id != "" else user_id
 	var http = HTTPRequest.new()
+	http.timeout = 15.0
 	add_child(http)
 	var url = get_http_url() + "/api/rooms/" + code.uri_encode() + "/delete?userId=" + target_uid.uri_encode()
 	var headers = ["Content-Type: application/json"]
@@ -449,6 +452,7 @@ func send_server_command(command: String) -> Dictionary:
 		"command": command
 	})
 	var http = HTTPRequest.new()
+	http.timeout = 15.0
 	add_child(http)
 	var url = get_http_url() + "/api/rooms/" + room_code.uri_encode() + "/command"
 	var headers = ["Content-Type: application/json"]

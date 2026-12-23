@@ -6,6 +6,7 @@ import AdmZip from 'adm-zip';
 import express from 'express';
 import { injectServerIntoPatchFile } from './patchUtils.js';
 import { getLauncherConfig } from './launcherRoutes.js';
+import { getValidatedRoomCode } from './utils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,7 +30,10 @@ function isIgnoredFile(name: string): boolean {
 
 // Serve player-specific seed patch file directly to minimize download bandwidth
 router.get('/:roomCode/player-patch', async (req: Request, res: Response) => {
-  const roomCode = req.params.roomCode as string;
+  const roomCode = getValidatedRoomCode(req.params.roomCode);
+  if (!roomCode) {
+    return res.status(400).json({ error: 'Valid 6-character roomCode is required.' });
+  }
   const playerName = (req.query.playerName as string || '').trim().toLowerCase();
   const gameName = (req.query.gameName as string || '').trim().toLowerCase();
   const patchExtension = (req.query.patchExtension as string || '').trim().toLowerCase();

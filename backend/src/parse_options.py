@@ -16,8 +16,12 @@ def sanitize_json(val):
     return val
 
 def main():
+    real_stdout = sys.stdout
+    # Redirect stray print() calls from custom worlds to stderr so stdout stays valid JSON
+    sys.stdout = sys.stderr
+
     if len(sys.argv) < 3:
-        print(json.dumps({"error": "Usage: parse_options.py <archipelago_path> <game_name> [custom_worlds_dir]"}))
+        real_stdout.write(json.dumps({"error": "Usage: parse_options.py <archipelago_path> <game_name> [custom_worlds_dir]"}) + "\n")
         sys.exit(1)
 
     archipelago_path = os.path.abspath(sys.argv[1])
@@ -47,12 +51,12 @@ def main():
         # If requested game is "__list", return all registered games
         if game_name == "__list":
             games_list = sorted(list(AutoWorldRegister.world_types.keys()))
-            print(json.dumps({"games": games_list}))
+            real_stdout.write(json.dumps({"games": games_list}) + "\n")
             return
 
         world_class = AutoWorldRegister.world_types.get(game_name)
         if not world_class:
-            print(json.dumps({"error": f"Game '{game_name}' not found in registered worlds"}))
+            real_stdout.write(json.dumps({"error": f"Game '{game_name}' not found in registered worlds"}) + "\n")
             sys.exit(1)
 
         # Extract Options Dict
@@ -60,7 +64,10 @@ def main():
         if hasattr(world_class, "options_dataclass") and world_class.options_dataclass:
             import dataclasses
             import typing
-            type_hints = typing.get_type_hints(world_class.options_dataclass)
+            try:
+                type_hints = typing.get_type_hints(world_class.options_dataclass)
+            except Exception:
+                type_hints = getattr(world_class.options_dataclass, "__annotations__", {})
             for field in dataclasses.fields(world_class.options_dataclass):
                 field_type = type_hints.get(field.name, field.type)
                 if isinstance(field_type, type):
@@ -161,17 +168,17 @@ def main():
         elif hasattr(world_class, "location_name_to_id") and world_class.location_name_to_id:
             location_names = sorted(list(world_class.location_name_to_id.keys()))
 
-        print(json.dumps({
+        real_stdout.write(json.dumps({
             "game": game_name,
             "item_names": sanitize_json(item_names),
             "location_names": sanitize_json(location_names),
             "options": parsed_options
-        }))
+        }) + "\n")
 
     except Exception as e:
         import traceback
         traceback.print_exc()
-        print(json.dumps({"error": f"Internal python exception: {str(e)}"}))
+        real_stdout.write(json.dumps({"error": f"Internal python exception: {str(e)}"}) + "\n")
         sys.exit(1)
 
 if __name__ == "__main__":

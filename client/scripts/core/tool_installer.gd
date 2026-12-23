@@ -1,6 +1,8 @@
 class_name ToolInstaller
 extends RefCounted
 
+const SafeArchiveUtils = preload("res://scripts/core/safe_archive_utils.gd")
+
 var tool_manager
 var find_game_executable_callback: Callable
 var find_recursive_callback: Callable
@@ -94,7 +96,7 @@ func install(
 		if result != HTTPRequest.RESULT_SUCCESS or (response_code != 200 and response_code != 0):
 			_cleanup(temp_filename)
 			if fallback_url != "" and fallback_url != download_url:
-				install(node, tool_name, fallback_url, subfolder, target_exe, callback, "", generation)
+				install(node, tool_name, fallback_url, subfolder, target_exe, callback, "", generation, expected_sha256, managed_only)
 				return
 			var error_message: String = "Download failed for " + tool_name + " (HTTP " + str(response_code) + ", Result: " + str(result) + ")"
 			Updater.log_message("ERROR", error_message)
@@ -157,7 +159,15 @@ func _install_executable(
 			_cleanup(temp_filename)
 			await _show_completion(node, tool_name, executable_path, callback, generation)
 			return
+		if process_id > 0 and not OS.is_process_running(process_id):
+			var exit_code: int = OS.get_process_exit_code(process_id)
+			_cleanup(temp_filename)
+			var early_err: String = "Installer exited early (code " + str(exit_code) + ") before " + target_exe + " was found."
+			Updater.log_message("ERROR", early_err)
+			callback.call(false, early_err)
+			return
 		attempts_left -= 1
+	_cleanup(temp_filename)
 	var error_message: String = "Installer ran (PID " + str(process_id) + ") but " + target_exe + " was not detected after 60s. Windows SmartScreen or UAC may have blocked the installation."
 	Updater.log_message("ERROR", error_message)
 	callback.call(false, error_message)
@@ -178,9 +188,15 @@ func _extract_7z(
 		await node.get_tree().process_frame
 	var global_temp: String = ProjectSettings.globalize_path(temp_filename).replace("/", "\\")
 	var global_dest: String = ProjectSettings.globalize_path(tools_dir).replace("/", "\\")
-	var exit_code: int = OS.execute("tar.exe", ["-xf", global_temp, "-C", global_dest])
+	var tar_res: Dictionary = await SafeArchiveUtils.run_command_async(node, "tar.exe", ["-xf", global_temp, "-C", global_dest])
+	var exit_code: int = int(tar_res.get("exit_code", -1))
 	_cleanup(temp_filename)
 	if not _is_current(generation):
+		return
+	if exit_code != 0:
+		var tar_err: String = "Failed to extract 7z archive for " + tool_name + " (tar exit code: " + str(exit_code) + "). " + str(tar_res.get("output", "")).left(240)
+		Updater.log_message("ERROR", tar_err)
+		callback.call(false, tar_err)
 		return
 	var executable_path: String = _find_recursive(target_exe)
 	if executable_path == "" and not managed_only:
@@ -208,11 +224,12 @@ func _extract_archive(
 	if is_instance_valid(node) and node.get_tree():
 		await node.get_tree().process_frame
 
-	# On Windows, try system tar.exe first for instantaneous native decompression
+	# On Windows, try system tar.exe on a background thread first for fast non-blocking extraction
 	if OS.get_name() == "Windows":
 		var global_temp: String = ProjectSettings.globalize_path(temp_filename).replace("/", "\\")
 		var global_dest: String = ProjectSettings.globalize_path(tools_dir).replace("/", "\\")
-		var tar_code: int = OS.execute("tar.exe", ["-xf", global_temp, "-C", global_dest])
+		var tar_res: Dictionary = await SafeArchiveUtils.run_command_async(node, "tar.exe", ["-xf", global_temp, "-C", global_dest])
+		var tar_code: int = int(tar_res.get("exit_code", -1))
 		if tar_code == 0:
 			_cleanup(temp_filename)
 			if not _is_current(generation):
@@ -247,6 +264,13 @@ func _extract_archive(
 			_cleanup(temp_filename)
 			return
 		processed_files += 1
+		if not SafeArchiveUtils.is_safe_archive_path(archive_path):
+			zip_reader.close()
+			_cleanup(temp_filename)
+			var unsafe_error: String = "Rejected unsafe path in archive for " + tool_name + ": " + archive_path
+			Updater.log_message("ERROR", unsafe_error)
+			callback.call(false, unsafe_error)
+			return
 		var relative_path: String = archive_path
 		if root_prefix != "" and relative_path.begins_with(root_prefix):
 			relative_path = relative_path.substr(root_prefix.length())

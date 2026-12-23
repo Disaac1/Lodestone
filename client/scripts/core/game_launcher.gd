@@ -23,6 +23,7 @@ const RomDownloadServiceScript = preload("res://scripts/core/rom_download_servic
 const TrackerManagerScript = preload("res://scripts/core/tracker_manager.gd")
 const CustomWorldSyncServiceScript = preload("res://scripts/core/custom_world_sync_service.gd")
 const ServerUrlHelper = preload("res://scripts/core/server_url_helper.gd")
+const SaveLifecycleManagerScript = preload("res://scripts/core/save_lifecycle_manager.gd")
 
 # --- CONSTANTS ---
 const DEFAULT_ARCHIPELAGO_DOWNLOAD_URL: String = "/tools/archipelago.zip"
@@ -1321,7 +1322,13 @@ func _pipeline_prepare_tools(ctx: LaunchContext) -> bool:
 				var imp_dir: String = full_imp_path.get_base_dir()
 				var cmd_str: String = "cd /d \"" + ProjectSettings.globalize_path(imp_dir) + "\" && echo. | \"" + ProjectSettings.globalize_path(full_imp_path) + "\""
 				print("[Launcher] Running ModImporter: ", cmd_str)
-				OS.execute("cmd.exe", ["/c", cmd_str], [], true)
+				var imp_out: Array = []
+				var imp_exit: int = OS.execute("cmd.exe", ["/c", cmd_str], imp_out, true)
+				if imp_exit != 0:
+					var imp_err: String = "ModImporter failed (exit code " + str(imp_exit) + "): " + "\n".join(imp_out).left(240)
+					print("[Launcher Error] ", imp_err)
+					emit_signal("launch_failed", ctx.game_name, imp_err)
+					return false
 
 	# 3. RVZ decompression if ROM is RVZ or target ISO requires RVZ conversion
 	var is_dolphin_game: bool = ctx.preset.get("emulator_tool", "") == "dolphin"
@@ -1752,6 +1759,21 @@ func terminate_game_process(game_name: String) -> bool:
 func cleanup_running_processes() -> void:
 	if _process_watcher:
 		_process_watcher.stop_watching_all()
+
+func get_local_runs() -> Array[Dictionary]:
+	return SaveLifecycleManagerScript.list_runs(USER_SAVES_DIR)
+
+func archive_run(room_code: String, remove_source: bool = true) -> Dictionary:
+	return SaveLifecycleManagerScript.archive_run(room_code, remove_source, USER_SAVES_DIR)
+
+func delete_run_cache(room_code: String, keep_saves: bool = false) -> Dictionary:
+	return SaveLifecycleManagerScript.delete_run_cache(room_code, keep_saves, USER_SAVES_DIR)
+
+func mark_run_finished(room_code: String) -> Dictionary:
+	return SaveLifecycleManagerScript.mark_run_finished(room_code, USER_SAVES_DIR)
+
+func sweep_temp_files() -> Dictionary:
+	return SaveLifecycleManagerScript.sweep_temp_files(USER_SAVES_DIR, USER_TOOLS_DIR)
 
 
 # =====================================================================

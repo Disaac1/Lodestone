@@ -89,15 +89,6 @@ const lodestoneBackendProvider: HostingProvider = {
   },
   async wake(record) {
     return this.refresh(record);
-    return {
-      seedId: null,
-      roomId: null,
-      roomUrl: null,
-      serverUrl: null,
-      status: 'active',
-      lastActivity: null,
-      timeout: null
-    };
   },
   stop(roomCode) {
     killRoomServer(roomCode);

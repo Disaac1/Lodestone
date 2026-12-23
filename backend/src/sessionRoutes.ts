@@ -144,21 +144,28 @@ router.get('/:id/checkout', (req: Request, res: Response) => {
     return res.status(403).json({ error: 'User is not connected to this room' });
   }
 
-  // Check lock status
-  const session = db.prepare('SELECT locked_by FROM Sessions WHERE room_code = ?').get(roomCode) as { locked_by: string | null } | undefined;
-  if (session && session.locked_by && session.locked_by !== userId) {
-    return res.status(409).json({ error: `Session is currently checked out by another player: ${session.locked_by}` });
-  }
+  // Atomically check and acquire checkout lock in a transaction
+  const acquireLock = db.transaction(() => {
+    const session = db.prepare('SELECT locked_by FROM Sessions WHERE room_code = ?').get(roomCode) as { locked_by: string | null } | undefined;
+    if (session && session.locked_by && session.locked_by !== userId) {
+      return { ok: false as const, holder: session.locked_by };
+    }
+    const hadLock = Boolean(session && session.locked_by === userId);
+    db.prepare(`
+      INSERT INTO Sessions (room_code, locked_by, locked_at, updated_at)
+      VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      ON CONFLICT(room_code) DO UPDATE SET
+        locked_by = ?,
+        locked_at = CURRENT_TIMESTAMP,
+        updated_at = CURRENT_TIMESTAMP
+    `).run(roomCode, userId, userId);
+    return { ok: true as const, hadLock };
+  });
 
-  // Acquire lock in the database
-  db.prepare(`
-    INSERT INTO Sessions (room_code, locked_by, locked_at, updated_at)
-    VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-    ON CONFLICT(room_code) DO UPDATE SET
-      locked_by = ?,
-      locked_at = CURRENT_TIMESTAMP,
-      updated_at = CURRENT_TIMESTAMP
-  `).run(roomCode, userId, userId);
+  const lockResult = acquireLock();
+  if (!lockResult.ok) {
+    return res.status(409).json({ error: `Session is currently checked out by another player: ${lockResult.holder}` });
+  }
 
   console.log(`User ${userId} checked out room ${roomCode}`);
   touchRoomActivity(roomCode);
@@ -186,6 +193,12 @@ router.get('/:id/checkout', (req: Request, res: Response) => {
     res.setHeader('Content-Disposition', `attachment; filename="${roomCode}_save.zip"`);
     res.send(zipBuffer);
   } catch (err: any) {
+    if (!lockResult.hadLock) {
+      try {
+        db.prepare('UPDATE Sessions SET locked_by = NULL, locked_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE room_code = ? AND locked_by = ?').run(roomCode, userId);
+        broadcastRoomState(roomCode);
+      } catch {}
+    }
     console.error(`Failed to package save file:`, err);
     res.status(500).json({ error: `Failed to compress save file: ${err.message}` });
   }
@@ -263,7 +276,15 @@ router.post('/:id/checkin', (req: Request, res: Response, next) => {
         if (oldest) fs.unlinkSync(path.join(backupsDir, oldest));
       }
     }
-    fs.writeFileSync(savePath, targetEntry.getData());
+    const saveTempPath = path.join(outputsDir, `${roomCode}.apsave.${Date.now()}.tmp`);
+    try {
+      fs.writeFileSync(saveTempPath, targetEntry.getData());
+      fs.renameSync(saveTempPath, savePath);
+    } finally {
+      if (fs.existsSync(saveTempPath)) {
+        try { fs.unlinkSync(saveTempPath); } catch {}
+      }
+    }
   } catch (err: any) {
     console.error('Failed to unpack save zip:', err);
     return res.status(500).json({ error: `Failed to extract save archive: ${err.message}` });

@@ -47,10 +47,19 @@ if "%ISCC_PATH%"=="" (
 )
 
 REM Note: UPX packing is intentionally skipped to avoid heuristic false positives in Windows Smart App Control and SmartScreen.
-echo Compiling Inno Setup installer...
+REM Resolve version from optional CLI arg, or fall back to backend/public/updates/version.json
+set "APP_VERSION=%~1"
+if "%APP_VERSION%"=="" (
+    if exist "backend\public\updates\version.json" (
+        for /f "usebackq tokens=*" %%v in (`powershell -NoProfile -Command "(Get-Content 'backend\public\updates\version.json' -Raw | ConvertFrom-Json).version"`) do set "APP_VERSION=%%v"
+    )
+)
+if "%APP_VERSION%"=="" set "APP_VERSION=1.2.0"
+
+echo Compiling Inno Setup installer (v%APP_VERSION%)...
 if not exist "dist" mkdir dist
 
-"%ISCC_PATH%" "installer\lodestone.iss"
+"%ISCC_PATH%" "/DMyAppVersion=%APP_VERSION%" "installer\lodestone.iss"
 if %errorlevel% neq 0 (
     echo [ERROR] Inno Setup compilation failed!
     pause

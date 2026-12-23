@@ -3,6 +3,11 @@ import path from 'path';
 import fs from 'fs';
 import AdmZip from 'adm-zip';
 import { fileURLToPath } from 'url';
+import { localhostOnly } from './adminRoutes.js';
+import { clearCache } from './archipelagoRunner.js';
+
+const DOWNLOAD_TIMEOUT_MS = 60_000;
+const inFlightDownloads = new Map<string, Promise<boolean>>();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,38 +35,58 @@ export function loadRegistry(): Record<string, CustomWorldRegistryItem> {
   return {};
 }
 
-export async function downloadFromUpstream(url: string, destPath: string): Promise<boolean> {
-  try {
-    console.log(`[CustomWorlds] Auto-downloading upstream package from: ${url}`);
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'Wayfinder-Server' },
-      redirect: 'follow',
-    });
-    if (!res.ok) {
-      console.error(`[CustomWorlds] Failed to download package. HTTP status: ${res.status}`);
-      return false;
-    }
-    const arrayBuffer = await res.arrayBuffer();
-    const buf = Buffer.from(arrayBuffer);
-    if (destPath.endsWith('.apworld')) {
-      try {
-        const zip = new AdmZip(buf);
-        if (zip.getEntries().length === 0) throw new Error('Archive contains no files');
-      } catch (zipErr: any) {
-        console.error(`[CustomWorlds] Downloaded file from ${url} is not a valid zip archive:`, zipErr.message);
+export function downloadFromUpstream(url: string, destPath: string): Promise<boolean> {
+  const existing = inFlightDownloads.get(destPath);
+  if (existing) return existing;
+
+  const task = (async (): Promise<boolean> => {
+    const tempPath = `${destPath}.${process.pid}.${Date.now()}.tmp`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT_MS);
+    try {
+      console.log(`[CustomWorlds] Auto-downloading upstream package from: ${url}`);
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'Wayfinder-Server' },
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        console.error(`[CustomWorlds] Failed to download package. HTTP status: ${res.status}`);
         return false;
       }
+      const arrayBuffer = await res.arrayBuffer();
+      const buf = Buffer.from(arrayBuffer);
+      if (destPath.endsWith('.apworld')) {
+        try {
+          const zip = new AdmZip(buf);
+          if (zip.getEntries().length === 0) throw new Error('Archive contains no files');
+        } catch (zipErr: any) {
+          console.error(`[CustomWorlds] Downloaded file from ${url} is not a valid zip archive:`, zipErr.message);
+          return false;
+        }
+      }
+      if (!fs.existsSync(path.dirname(destPath))) {
+        fs.mkdirSync(path.dirname(destPath), { recursive: true });
+      }
+      fs.writeFileSync(tempPath, buf);
+      fs.renameSync(tempPath, destPath);
+      console.log(`[CustomWorlds] Successfully cached package to: ${destPath}`);
+      return true;
+    } catch (err: any) {
+      console.error(`[CustomWorlds] Error downloading from ${url}:`, err.message);
+      return false;
+    } finally {
+      clearTimeout(timeout);
+      if (fs.existsSync(tempPath)) {
+        try { fs.unlinkSync(tempPath); } catch {}
+      }
     }
-    if (!fs.existsSync(path.dirname(destPath))) {
-      fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    }
-    fs.writeFileSync(destPath, buf);
-    console.log(`[CustomWorlds] Successfully cached package to: ${destPath}`);
-    return true;
-  } catch (err: any) {
-    console.error(`[CustomWorlds] Error downloading from ${url}:`, err.message);
-    return false;
-  }
+  })();
+
+  inFlightDownloads.set(destPath, task);
+  return task.finally(() => {
+    inFlightDownloads.delete(destPath);
+  });
 }
 
 const router = Router();
@@ -160,6 +185,7 @@ router.get('/:worldName', async (req: Request, res: Response) => {
         if (!success) {
           return res.status(502).json({ error: `Failed to fetch ${safeFilename} from upstream repository (${item.repo})` });
         }
+        clearCache();
       } else {
         return res.status(404).json({ error: `Custom world ${safeFilename} not found locally or in upstream registry` });
       }
@@ -174,7 +200,7 @@ router.get('/:worldName', async (req: Request, res: Response) => {
 });
 
 // 3. Sync all registered custom worlds from upstream repositories
-router.post('/sync-upstream', async (req: Request, res: Response) => {
+router.post('/sync-upstream', localhostOnly, async (req: Request, res: Response) => {
   try {
     const registry = loadRegistry();
     const results: Array<{ filename: string; success: boolean; error?: string }> = [];

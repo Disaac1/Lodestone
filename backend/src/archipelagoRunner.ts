@@ -188,15 +188,23 @@ const KNOWN_WORLD_DEPENDENCIES: Record<string, string> = {
   colorama: 'colorama',
 };
 
+const inFlightPipInstalls = new Map<string, Promise<boolean>>();
+const inFlightOptionsFetch = new Map<string, Promise<any>>();
+let inFlightGamesFetch: Promise<string[]> | null = null;
+let inFlightTemplatesZip: Promise<string> | null = null;
+
 /**
- * Installs a Python package using the resolved Python executable and pip.
+ * Installs a Python package using the resolved Python executable and pip (single-flight per package).
  */
 export function installPythonPackage(packageName: string): Promise<boolean> {
-  return new Promise((resolve) => {
+  const existing = inFlightPipInstalls.get(packageName);
+  if (existing) return existing;
+
+  const task = new Promise<boolean>((resolve) => {
     const { exe: pythonExe, prefixArgs } = getPythonCommand();
     console.log(`[Dependencies] Installing Python package "${packageName}" via pip...`);
     const args = [...prefixArgs, '-m', 'pip', 'install', packageName];
-    execFile(pythonExe, args, { maxBuffer: 10 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(pythonExe, args, { maxBuffer: 10 * 1024 * 1024, timeout: 120_000 }, (error, stdout, stderr) => {
       if (error) {
         console.error(`[Dependencies] Failed to install "${packageName}":`, stderr || error.message);
         resolve(false);
@@ -205,6 +213,11 @@ export function installPythonPackage(packageName: string): Promise<boolean> {
         resolve(true);
       }
     });
+  });
+
+  inFlightPipInstalls.set(packageName, task);
+  return task.finally(() => {
+    inFlightPipInstalls.delete(packageName);
   });
 }
 
@@ -254,6 +267,7 @@ function runParser(gameName: string): Promise<any> {
 
     const options = {
       maxBuffer: 10 * 1024 * 1024,
+      timeout: 60_000,
       env: {
         ...process.env,
         SKIP_REQUIREMENTS_UPDATE: '1'
@@ -293,6 +307,7 @@ function runGenerateTemplates(outputDir: string): Promise<any> {
 
     const options = {
       maxBuffer: 20 * 1024 * 1024,
+      timeout: 180_000,
       env: {
         ...process.env,
         SKIP_REQUIREMENTS_UPDATE: '1'
@@ -325,29 +340,46 @@ export async function generateYamlTemplatesZip(force: boolean = false): Promise<
   if (!force && fs.existsSync(TEMPLATES_ZIP_PATH) && templatesZipFingerprint === currentFingerprint) {
     return TEMPLATES_ZIP_PATH;
   }
-
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf_templates_'));
-  try {
-    console.log('[ArchipelagoRunner] Generating YAML templates package...');
-    const result = await runGenerateTemplates(tempDir);
-    console.log('[ArchipelagoRunner] Template generation result:', result);
-
-    const zip = new AdmZip();
-    zip.addLocalFolder(tempDir);
-
-    const dataDir = path.dirname(TEMPLATES_ZIP_PATH);
-    if (!fs.existsSync(dataDir)) {
-      fs.mkdirSync(dataDir, { recursive: true });
-    }
-
-    zip.writeZip(TEMPLATES_ZIP_PATH);
-    templatesZipFingerprint = currentFingerprint;
-    return TEMPLATES_ZIP_PATH;
-  } finally {
-    try {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    } catch {}
+  if (!force && inFlightTemplatesZip) {
+    return inFlightTemplatesZip;
   }
+
+  const task = (async (): Promise<string> => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf_templates_'));
+    const tempZipPath = `${TEMPLATES_ZIP_PATH}.${process.pid}.${Date.now()}.tmp`;
+    try {
+      console.log('[ArchipelagoRunner] Generating YAML templates package...');
+      const result = await runGenerateTemplates(tempDir);
+      console.log('[ArchipelagoRunner] Template generation result:', result);
+
+      const zip = new AdmZip();
+      zip.addLocalFolder(tempDir);
+
+      const dataDir = path.dirname(TEMPLATES_ZIP_PATH);
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
+      }
+
+      zip.writeZip(tempZipPath);
+      fs.renameSync(tempZipPath, TEMPLATES_ZIP_PATH);
+      templatesZipFingerprint = currentFingerprint;
+      return TEMPLATES_ZIP_PATH;
+    } finally {
+      if (fs.existsSync(tempZipPath)) {
+        try { fs.unlinkSync(tempZipPath); } catch {}
+      }
+      try {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      } catch {}
+    }
+  })();
+
+  inFlightTemplatesZip = task;
+  return task.finally(() => {
+    if (inFlightTemplatesZip === task) {
+      inFlightTemplatesZip = null;
+    }
+  });
 }
 
 import db from './db.js';
@@ -439,22 +471,35 @@ export async function getAvailableGames(forceRefresh: boolean = false): Promise<
     }
   }
 
-  try {
-    console.log('Fetching games list from Archipelago Python runner...');
-    const data = await runParser('__list');
-    gamesCache = data.games || [];
-    db.prepare(`
-      INSERT INTO OptionsCache (cache_key, json_data, updated_at)
-      VALUES (?, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(cache_key) DO UPDATE SET
-        json_data = excluded.json_data,
-        updated_at = CURRENT_TIMESTAMP
-    `).run(cacheKey, JSON.stringify(data));
-    return gamesCache!;
-  } catch (error) {
-    console.error('Failed to list available games:', error);
-    return gamesCache || [];
+  if (!forceRefresh && inFlightGamesFetch) {
+    return inFlightGamesFetch;
   }
+
+  const fetchTask = (async (): Promise<string[]> => {
+    try {
+      console.log('Fetching games list from Archipelago Python runner...');
+      const data = await runParser('__list');
+      gamesCache = data.games || [];
+      db.prepare(`
+        INSERT INTO OptionsCache (cache_key, json_data, updated_at)
+        VALUES (?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(cache_key) DO UPDATE SET
+          json_data = excluded.json_data,
+          updated_at = CURRENT_TIMESTAMP
+      `).run(cacheKey, JSON.stringify(data));
+      return gamesCache!;
+    } catch (error) {
+      console.error('Failed to list available games:', error);
+      return gamesCache || [];
+    }
+  })();
+
+  inFlightGamesFetch = fetchTask;
+  return fetchTask.finally(() => {
+    if (inFlightGamesFetch === fetchTask) {
+      inFlightGamesFetch = null;
+    }
+  });
 }
 
 /**
@@ -493,21 +538,35 @@ export async function getGameOptions(gameName: string, forceRefresh: boolean = f
     }
   }
 
-  console.log(`Fetching options schema for game "${gameName}" from Archipelago Python runner...`);
-  const result = await runParser(gameName);
-  optionsCache.set(gameName, result);
-  try {
-    db.prepare(`
-      INSERT INTO OptionsCache (cache_key, json_data, updated_at)
-      VALUES (?, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(cache_key) DO UPDATE SET
-        json_data = excluded.json_data,
-        updated_at = CURRENT_TIMESTAMP
-    `).run(cacheKey, JSON.stringify(result));
-  } catch (e) {
-    console.warn(`Failed to write options for ${gameName} to OptionsCache:`, e);
+  if (!forceRefresh) {
+    const existing = inFlightOptionsFetch.get(gameName);
+    if (existing) return existing;
   }
-  return result;
+
+  const task = (async () => {
+    console.log(`Fetching options schema for game "${gameName}" from Archipelago Python runner...`);
+    const result = await runParser(gameName);
+    optionsCache.set(gameName, result);
+    try {
+      db.prepare(`
+        INSERT INTO OptionsCache (cache_key, json_data, updated_at)
+        VALUES (?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(cache_key) DO UPDATE SET
+          json_data = excluded.json_data,
+          updated_at = CURRENT_TIMESTAMP
+      `).run(cacheKey, JSON.stringify(result));
+    } catch (e) {
+      console.warn(`Failed to write options for ${gameName} to OptionsCache:`, e);
+    }
+    return result;
+  })();
+
+  inFlightOptionsFetch.set(gameName, task);
+  return task.finally(() => {
+    if (inFlightOptionsFetch.get(gameName) === task) {
+      inFlightOptionsFetch.delete(gameName);
+    }
+  });
 }
 
 export interface PlayerYaml {

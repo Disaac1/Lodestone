@@ -44,6 +44,15 @@ def get_godot_executable() -> Path:
     which_godot = shutil.which("godot") or shutil.which("godot_console")
     if which_godot:
         return Path(which_godot)
+    winget_packages = Path(os.path.expandvars(r"%LocalAppData%\Microsoft\WinGet\Packages"))
+    if winget_packages.exists():
+        for pkg in winget_packages.glob("GodotEngine.GodotEngine*"):
+            console_matches = sorted(pkg.glob("Godot*_console.exe"), reverse=True)
+            if console_matches:
+                return console_matches[0]
+            gui_matches = sorted(pkg.glob("Godot*.exe"), reverse=True)
+            if gui_matches:
+                return gui_matches[0]
     return CLIENT_DIR / "godot.exe"
 
 
@@ -147,8 +156,12 @@ def build_installer(version: str):
         print("  -> Skipping .exe installer. Portable ZIP is ready in downloads.")
         return
 
+    ver_parts = [re.sub(r"[^0-9].*$", "", p) or "0" for p in version.lstrip("v").split(".")]
+    while len(ver_parts) < 4:
+        ver_parts.append("0")
+    file_version = ".".join(ver_parts[:4])
     print(f"  -> Compiling Inno Setup installer using {iscc_path}...")
-    cmd = [iscc_path, f"/DMyAppVersion={version}", str(INSTALLER_ISS)]
+    cmd = [iscc_path, f"/DMyAppVersion={version}", f"/DMyAppFileVersion={file_version}", str(INSTALLER_ISS)]
     res = subprocess.run(cmd, cwd=WORKSPACE_ROOT)
     if res.returncode == 0:
         dist_dir = WORKSPACE_ROOT / "dist"
@@ -157,8 +170,12 @@ def build_installer(version: str):
             dest_setup = DOWNLOADS_DIR / "Lodestone_Setup.exe"
             shutil.copy2(setup_exe, dest_setup)
             print(f"  -> Successfully built and deployed: {dest_setup.name} ({setup_exe.stat().st_size:,} bytes)")
+        else:
+            print(f"[Error] Inno Setup succeeded but expected output was not found: {setup_exe}")
+            sys.exit(1)
     else:
-        print("[Warning] Inno Setup compilation returned non-zero code.")
+        print(f"[Error] Inno Setup compilation failed with return code {res.returncode}")
+        sys.exit(res.returncode)
 
 
 def get_version_info():

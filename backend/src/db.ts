@@ -16,9 +16,10 @@ console.log(`Connecting to SQLite database at: ${DB_PATH}`);
 
 const db = new Database(DB_PATH);
 
-// Enable foreign keys and Write-Ahead Logging (WAL) for high concurrency
+// Enable foreign keys, Write-Ahead Logging (WAL), and busy timeout for high concurrency
 db.pragma('foreign_keys = ON');
 db.pragma('journal_mode = WAL');
+db.pragma('busy_timeout = 5000');
 
 // Initialize database schema
 try {

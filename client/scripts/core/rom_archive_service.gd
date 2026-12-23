@@ -1,6 +1,8 @@
 class_name RomArchiveService
 extends RefCounted
 
+const SafeArchiveUtils = preload("res://scripts/core/safe_archive_utils.gd")
+
 var game_slug_callback: Callable
 var game_dir_callback: Callable
 var supported_extensions_callback: Callable
@@ -31,9 +33,12 @@ func unpack(zip_file_path: String, rom_name: String, callback: Callable) -> void
 		var output_name: String = archive_path.get_file()
 		var output_path: String = destination_dir.path_join(output_name)
 		var output: FileAccess = FileAccess.open(output_path, FileAccess.WRITE)
-		if output:
-			output.store_buffer(data)
-			output.close()
+		if not output:
+			zip_reader.close()
+			callback.call(false, "Failed to write extracted ROM file: " + output_path)
+			return
+		output.store_buffer(data)
+		output.close()
 		if output_name == rom_name:
 			extracted_target = true
 	if not extracted_target:
@@ -115,12 +120,17 @@ func convert_rvz_to_iso(rvz_path: String, output_iso_path: String, dolphin_tool_
 			return {"success": false, "error": "DolphinTool conversion failed: " + err_msg}
 	else:
 		var pid: int = pipe_data["pid"]
-		while OS.is_process_running(pid):
-			OS.delay_msec(100)
 		var stdout_pipe: FileAccess = pipe_data.get("stdout")
+		var stderr_pipe: FileAccess = pipe_data.get("stderr")
+		# Drain pipes while running so verbose output cannot fill buffers and deadlock
+		while OS.is_process_running(pid):
+			if stdout_pipe and stdout_pipe.is_open() and not stdout_pipe.eof_reached():
+				stdout_pipe.get_line()
+			if stderr_pipe and stderr_pipe.is_open() and not stderr_pipe.eof_reached():
+				stderr_pipe.get_line()
+			OS.delay_msec(50)
 		if stdout_pipe and stdout_pipe.is_open():
 			stdout_pipe.close()
-		var stderr_pipe: FileAccess = pipe_data.get("stderr")
 		if stderr_pipe and stderr_pipe.is_open():
 			stderr_pipe.close()
 		

@@ -51,6 +51,7 @@ static func send_logs_to_server(http_node: Node, server_base_url: String, error_
 		callback.call(false, "Diagnostic logging is unavailable in this client version.")
 
 const UPDATE_PCK_PATH: String = "user://update.pck"
+const UPDATE_STAGED_PCK_PATH: String = "user://update_staged.pck"
 const UPDATE_META_PATH: String = "user://update_meta.json"
 const UPDATE_TEMP_PATH: String = "user://update.pck.tmp"
 const UPDATE_META_TEMP_PATH: String = "user://update_meta.json.tmp"
@@ -67,16 +68,26 @@ Qj9lmkqZp1LeLxH5/pOFNQets7wS2esfAY1gGWAhk+h8l14nqyNAngxb28j+LhWj
 JQIDAQAB
 -----END PUBLIC KEY-----"""
 
-# Static helper to compare semantic versions (e.g., "1.0.1" > "1.0.0")
+static func _parse_version_segment(segment: String) -> int:
+	var digits: String = ""
+	for i in range(segment.length()):
+		var ch: String = segment[i]
+		if ch >= "0" and ch <= "9":
+			digits += ch
+		else:
+			break
+	return int(digits) if digits != "" else 0
+
+# Static helper to compare semantic versions (e.g., "1.0.1" > "1.0.0", "1.2.1-beta" > "1.2.0")
 static func is_version_newer(remote: String, local: String = "") -> bool:
 	if local.is_empty():
 		local = active_version
-	var r_parts = remote.split(".")
-	var l_parts = local.split(".")
+	var r_parts = remote.strip_edges().trim_prefix("v").split(".")
+	var l_parts = local.strip_edges().trim_prefix("v").split(".")
 	var max_len = max(r_parts.size(), l_parts.size())
 	for i in range(max_len):
-		var r_num = int(r_parts[i]) if i < r_parts.size() else 0
-		var l_num = int(l_parts[i]) if i < l_parts.size() else 0
+		var r_num = _parse_version_segment(r_parts[i]) if i < r_parts.size() else 0
+		var l_num = _parse_version_segment(l_parts[i]) if i < l_parts.size() else 0
 		if r_num > l_num:
 			return true
 		elif r_num < l_num:
@@ -100,8 +111,10 @@ static func is_dev_environment() -> bool:
 
 # Migrates user data (profiles, saves, cached ROMs) from Wayfinder to Lodestone
 static func migrate_legacy_userdata() -> void:
-	var new_dir := ProjectSettings.globalize_path("user://")
-	var old_dir := new_dir.replace("Lodestone", "Wayfinder")
+	var new_dir := ProjectSettings.globalize_path("user://").replace("\\", "/").trim_suffix("/")
+	if not new_dir.ends_with("/Lodestone"):
+		return
+	var old_dir := new_dir.substr(0, new_dir.length() - "Lodestone".length()) + "Wayfinder"
 	if old_dir == new_dir:
 		return
 
@@ -153,6 +166,10 @@ static func _copy_directory_recursive(src: String, dst: String) -> void:
 			if dir.current_is_dir():
 				_copy_directory_recursive(src_item, dst_item)
 			else:
+				var lower_name := item_name.to_lower()
+				if lower_name == "update.pck" or lower_name == "update_staged.pck" or lower_name == "update_meta.json" or lower_name.ends_with(".tmp") or lower_name.begins_with("replace_base_pck."):
+					item_name = dir.get_next()
+					continue
 				if not FileAccess.file_exists(dst_item):
 					DirAccess.copy_absolute(src_item, dst_item)
 		item_name = dir.get_next()
@@ -164,6 +181,19 @@ static func bootstrap_early_updates() -> void:
 	if is_dev_environment():
 		print("[Updater] Update bootstrap disabled by development guard.")
 		return
+
+	# Promote any staged overlay update written while the previous update.pck was locked
+	if FileAccess.file_exists(UPDATE_STAGED_PCK_PATH):
+		if FileAccess.file_exists(UPDATE_PCK_PATH):
+			var rm_err := DirAccess.remove_absolute(UPDATE_PCK_PATH)
+			if rm_err != OK:
+				push_warning("[Updater] Could not remove previous update.pck before promoting staged update (Error " + str(rm_err) + ")")
+		if not FileAccess.file_exists(UPDATE_PCK_PATH):
+			var promo_err := DirAccess.rename_absolute(UPDATE_STAGED_PCK_PATH, UPDATE_PCK_PATH)
+			if promo_err == OK:
+				print("[Updater] Promoted staged update package to ", UPDATE_PCK_PATH)
+			else:
+				push_warning("[Updater] Failed to promote staged update package (Error " + str(promo_err) + ")")
 
 	if not FileAccess.file_exists(UPDATE_PCK_PATH) or not FileAccess.file_exists(UPDATE_META_PATH):
 		print("[Updater] No staged update found.")
@@ -207,6 +237,8 @@ static func bootstrap_early_updates() -> void:
 static func _cleanup_update_files() -> void:
 	if FileAccess.file_exists(UPDATE_PCK_PATH):
 		DirAccess.remove_absolute(UPDATE_PCK_PATH)
+	if FileAccess.file_exists(UPDATE_STAGED_PCK_PATH):
+		DirAccess.remove_absolute(UPDATE_STAGED_PCK_PATH)
 	if FileAccess.file_exists(UPDATE_META_PATH):
 		DirAccess.remove_absolute(UPDATE_META_PATH)
 	if FileAccess.file_exists(UPDATE_TEMP_PATH):
@@ -271,7 +303,7 @@ static func check_for_update(node: Node, callback: Callable) -> void:
 		return
 
 	var http = HTTPRequest.new()
-	http.timeout = 3.0
+	http.timeout = 10.0
 	node.add_child(http)
 	
 	var url = get_server_base_url(node) + "/api/client/version?client_version=" + BASE_VERSION.uri_encode()
@@ -311,21 +343,27 @@ static func apply_update(node: Node, update_info: Dictionary, progress_callback:
 	http.download_chunk_size = 1048576 # 1 MB buffer for fast downloads
 	node.add_child(http)
 	
-	var download_url_rel = update_info.get("download_url", "/api/client/download-pck")
+	var download_url_rel = str(update_info.get("download_url", "/api/client/download-pck"))
 	var target_version = update_info.get("version", "")
 	var expected_sha256 = update_info.get("sha256", "")
 	var signature_b64 = update_info.get("signature", "")
 	var replaces_base_pck: bool = update_info.get("update_mode", "") == "finalize"
 	
-	var download_url = get_server_base_url(node) + download_url_rel
+	var download_url: String = download_url_rel
+	if not download_url_rel.begins_with("http://") and not download_url_rel.begins_with("https://"):
+		var rel_path: String = download_url_rel if download_url_rel.begins_with("/") else "/" + download_url_rel
+		download_url = get_server_base_url(node) + rel_path
 	_diagnostic("Starting update download: target=" + str(target_version) + " mode=" + str(update_info.get("update_mode", "")) + " replace_base=" + str(replaces_base_pck) + " url=" + download_url)
+	http.timeout = 300.0
 	http.download_file = UPDATE_TEMP_PATH
+	var is_downloading: Array = [true]
 	
 	# Cleanup any previous partial temp file
 	if FileAccess.file_exists(UPDATE_TEMP_PATH):
 		DirAccess.remove_absolute(UPDATE_TEMP_PATH)
 		
 	http.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray):
+		is_downloading[0] = false
 		http.queue_free()
 		if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
 			if FileAccess.file_exists(UPDATE_TEMP_PATH):
@@ -348,14 +386,24 @@ static func apply_update(node: Node, update_info: Dictionary, progress_callback:
 			_diagnostic("Update verification failed: " + err_msg)
 			return
 			
-		# Stage the final bridge package beside the installed base pack. The
-		# loaded base pack cannot be replaced until this process exits.
+		# Stage the final bridge package beside the installed base pack, or stage overlay
+		# updates to update_staged.pck if the currently mounted update.pck is locked on Windows.
 		var destination_pck := ProjectSettings.globalize_path(UPDATE_PCK_PATH)
 		if replaces_base_pck:
 			destination_pck = ProjectSettings.globalize_path(get_base_pck_path()) + ".update"
 		if FileAccess.file_exists(destination_pck):
-			DirAccess.remove_absolute(destination_pck)
+			var rm_err := DirAccess.remove_absolute(destination_pck)
+			if rm_err != OK and not replaces_base_pck:
+				destination_pck = ProjectSettings.globalize_path(UPDATE_STAGED_PCK_PATH)
+				if FileAccess.file_exists(destination_pck):
+					DirAccess.remove_absolute(destination_pck)
+				_diagnostic("Active update.pck is locked; staging new overlay at " + destination_pck)
 		var rename_err = DirAccess.rename_absolute(ProjectSettings.globalize_path(UPDATE_TEMP_PATH), destination_pck)
+		if rename_err != OK and not replaces_base_pck:
+			destination_pck = ProjectSettings.globalize_path(UPDATE_STAGED_PCK_PATH)
+			if FileAccess.file_exists(destination_pck):
+				DirAccess.remove_absolute(destination_pck)
+			rename_err = DirAccess.rename_absolute(ProjectSettings.globalize_path(UPDATE_TEMP_PATH), destination_pck)
 		if rename_err != OK:
 			completed_callback.call(false, "Failed to stage update PCK at " + destination_pck)
 			return
@@ -402,8 +450,22 @@ static func apply_update(node: Node, update_info: Dictionary, progress_callback:
 	
 	var err = http.request(download_url)
 	if err != OK:
+		is_downloading[0] = false
 		http.queue_free()
 		completed_callback.call(false, "Could not start download request")
+		return
+
+	if progress_callback.is_valid():
+		_poll_download_progress(node, http, is_downloading, progress_callback)
+
+static func _poll_download_progress(node: Node, http: HTTPRequest, is_downloading: Array, progress_callback: Callable) -> void:
+	while is_downloading[0] and is_instance_valid(http) and is_instance_valid(node) and node.get_tree():
+		var downloaded: int = http.get_downloaded_bytes()
+		var total: int = http.get_body_size()
+		var pct: float = (float(downloaded) / float(total) * 100.0) if total > 0 else 0.0
+		if progress_callback.is_valid():
+			progress_callback.call(pct, downloaded, total)
+		await node.get_tree().create_timer(0.1).timeout
 
 static func restart_application(node: Node) -> bool:
 	if is_dev_environment():
@@ -458,6 +520,9 @@ static func _restart_with_base_pck_replacement(node: Node, executable_path: Stri
 	script_file.store_string("goto replace\r\n")
 	script_file.store_string(":failed\r\n")
 	script_file.store_string("echo Replacement failed after %ATTEMPTS% attempts >> \"%LOG%\"\r\n")
+	script_file.store_string("start \"\" \"" + executable_path + "\"\r\n")
+	script_file.store_string("del \"%~f0\"\r\n")
+	script_file.store_string("exit /b 1\r\n")
 	script_file.close()
 
 	var process_id := OS.create_process("cmd.exe", ["/C", script_path])

@@ -86,16 +86,20 @@ def main():
     # Ensure updates destination directory
     UPDATES_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Copy .pck
+    # Copy .pck atomically via temp file + os.replace
     target_pck = BRIDGE_TARGET_PCK if args.bridge else TARGET_PCK
     target_version_file = BRIDGE_VERSION_FILE if args.bridge else VERSION_FILE
-    shutil.copy2(pck_path, target_pck)
+    tmp_pck = target_pck.with_suffix(target_pck.suffix + ".tmp")
+    shutil.copy2(pck_path, tmp_pck)
+    os.replace(tmp_pck, target_pck)
     # Also maintain legacy filename so older clients receive it seamlessly
     if not args.bridge:
-        shutil.copy2(pck_path, LEGACY_TARGET_PCK)
+        tmp_legacy = LEGACY_TARGET_PCK.with_suffix(LEGACY_TARGET_PCK.suffix + ".tmp")
+        shutil.copy2(pck_path, tmp_legacy)
+        os.replace(tmp_legacy, LEGACY_TARGET_PCK)
     print(f"[Deploy] Copied .pck to: {target_pck}")
 
-    # Write version.json
+    # Write version.json atomically
     version_data = {
         "version": args.version,
         "min_version": args.min_version,
@@ -110,8 +114,10 @@ def main():
         version_data["target_version"] = args.target_version or args.version
         version_data["download_url"] = "/api/client/download-pck?channel=bridge"
 
-    with open(target_version_file, "w", encoding="utf-8") as vf:
+    tmp_version = target_version_file.with_suffix(target_version_file.suffix + ".tmp")
+    with open(tmp_version, "w", encoding="utf-8") as vf:
         json.dump(version_data, vf, indent=2)
+    os.replace(tmp_version, target_version_file)
 
     print(f"[Deploy] Wrote version manifest to: {target_version_file}")
     print(f"\n[SUCCESS] Update v{args.version} successfully published and digitally signed!")

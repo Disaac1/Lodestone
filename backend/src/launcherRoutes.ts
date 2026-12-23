@@ -27,7 +27,16 @@ export interface LauncherConfig {
   games: Record<string, JsonRecord>;
 }
 
-export function getLauncherConfig(): LauncherConfig {
+let launcherConfigCache: LauncherConfig | null = null;
+
+export function invalidateLauncherConfigCache(): void {
+  launcherConfigCache = null;
+}
+
+export function getLauncherConfig(forceRefresh: boolean = false): LauncherConfig {
+  if (!forceRefresh && launcherConfigCache) {
+    return launcherConfigCache;
+  }
   const tools: Record<string, JsonRecord> = {};
   if (fs.existsSync(TOOLS_DIR)) {
     for (const entry of fs.readdirSync(TOOLS_DIR, { withFileTypes: true })) {
@@ -57,7 +66,8 @@ export function getLauncherConfig(): LauncherConfig {
     }
   }
 
-  return { tools, games };
+  launcherConfigCache = { tools, games };
+  return launcherConfigCache;
 }
 
 let gameSlugMapCache: Record<string, string> | null = null;
@@ -68,9 +78,13 @@ export function normalizeGameSlugKey(key: string): string {
 
 export function invalidateSlugMapCache(): void {
   gameSlugMapCache = null;
+  launcherConfigCache = null;
 }
 
-export function getGameSlugMap(): Record<string, string> {
+export function getGameSlugMap(forceRefresh: boolean = false): Record<string, string> {
+  if (!forceRefresh && gameSlugMapCache) {
+    return gameSlugMapCache;
+  }
   const slugMap: Record<string, string> = {};
   if (fs.existsSync(GAMES_DIR)) {
     for (const entry of fs.readdirSync(GAMES_DIR, { withFileTypes: true })) {
@@ -226,30 +240,34 @@ optionsRouter.get('/:gameName', async (req: Request, res: Response) => {
 launcherRouter.get('/config', async (req: Request, res: Response) => {
   try {
     const config = getLauncherConfig();
-    try {
-      const allGames = await getAvailableGames(false);
-      for (const gameName of allGames) {
-        if (!config.games[gameName]) {
-          const norm = gameName.toLowerCase().replace(/[^a-z0-9]/g, '');
-          const exists = Object.keys(config.games).some(k => k.toLowerCase().replace(/[^a-z0-9]/g, '') === norm);
-          if (!exists) {
-            config.games[gameName] = {
-              game_name: gameName,
-              support_tier: 4,
-              launch_mode: "ap_client",
-              client_tool: "archipelago_client",
-              client_component: "Archipelago Text Client",
-              auto_connect: true,
-              clipboard_action: "copy_server_address",
-              install_instructions: `Community / Core Game: Click Launch to open the Archipelago Client and copy connection details to clipboard.`
-            };
-          }
+  const clonedConfig: LauncherConfig = {
+    tools: { ...config.tools },
+    games: { ...config.games }
+  };
+  try {
+    const allGames = await getAvailableGames(false);
+    for (const gameName of allGames) {
+      if (!clonedConfig.games[gameName]) {
+        const norm = gameName.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const exists = Object.keys(clonedConfig.games).some(k => k.toLowerCase().replace(/[^a-z0-9]/g, '') === norm);
+        if (!exists) {
+          clonedConfig.games[gameName] = {
+            game_name: gameName,
+            support_tier: 4,
+            launch_mode: "ap_client",
+            client_tool: "archipelago_client",
+            client_component: "Archipelago Text Client",
+            auto_connect: true,
+            clipboard_action: "copy_server_address",
+            install_instructions: `Community / Core Game: Click Launch to open the Archipelago Client and copy connection details to clipboard.`
+          };
         }
       }
-    } catch (e) {
-      // Archipelago core may still be initializing; proceed with static configs
     }
-    res.json(config);
+  } catch (e) {
+    // Archipelago core may still be initializing; proceed with static configs
+  }
+  res.json(clonedConfig);
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to load launcher configuration: ' + err.message });
   }
