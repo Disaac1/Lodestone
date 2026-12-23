@@ -69,7 +69,7 @@ static func load_from_local_file(source_path: String) -> Dictionary:
 		
 	var ok: bool = save_catalog(parsed)
 	if not ok:
-		return {"success": false, "error": "Failed to write rom.json to user directory."}
+		return {"success": false, "error": "Failed to write roms.json to user directory."}
 		
 	var info: Dictionary = get_catalog_info()
 	return {
@@ -128,7 +128,7 @@ static func download_catalog_from_url(node: Node, url: String, callback: Callabl
 			
 		var ok: bool = save_catalog(parsed)
 		if not ok:
-			callback.call(false, "Failed to save downloaded rom.json to disk.", 0, {})
+			callback.call(false, "Failed to save downloaded roms.json to disk.", 0, {})
 			return
 			
 		var info: Dictionary = get_catalog_info()

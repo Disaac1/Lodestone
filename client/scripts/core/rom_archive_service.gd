@@ -24,13 +24,22 @@ func unpack(zip_file_path: String, rom_name: String, callback: Callable) -> void
 	DirAccess.make_dir_recursive_absolute(destination_dir)
 	var target_path: String = destination_dir.path_join(rom_name)
 	var extracted_target: bool = false
+	var target_ext: String = rom_name.get_extension().to_lower()
+	var companion_exts: Array[String] = ["cue", "bin", "gdi", "img", "sub", "ccd"]
 	for archive_path in archive_files:
 		if archive_path.ends_with("/"):
+			continue
+		var entry_ext: String = archive_path.get_extension().to_lower()
+		var output_name: String = archive_path.get_file()
+		var is_target: bool = (output_name == rom_name)
+		var is_companion: bool = companion_exts.has(entry_ext) and companion_exts.has(target_ext)
+		var is_matching_ext: bool = (target_ext != "" and entry_ext == target_ext)
+		# Skip unrelated junk (readmes, NFOs, wrong-extension files) unless nothing else matches later
+		if not is_target and not is_companion and not is_matching_ext:
 			continue
 		var data: PackedByteArray = zip_reader.read_file(archive_path)
 		if data.is_empty():
 			continue
-		var output_name: String = archive_path.get_file()
 		var output_path: String = destination_dir.path_join(output_name)
 		var output: FileAccess = FileAccess.open(output_path, FileAccess.WRITE)
 		if not output:
@@ -39,7 +48,7 @@ func unpack(zip_file_path: String, rom_name: String, callback: Callable) -> void
 			return
 		output.store_buffer(data)
 		output.close()
-		if output_name == rom_name:
+		if is_target:
 			extracted_target = true
 	if not extracted_target:
 		var target_extension: String = rom_name.get_extension().to_lower()
@@ -96,6 +105,26 @@ func find_dolphin_tool_path(dolphin_exe_path: String) -> String:
 		if discovered != "" and FileAccess.file_exists(discovered):
 			return discovered
 	return ""
+
+func convert_rvz_to_iso_async(node: Node, rvz_path: String, output_iso_path: String, dolphin_tool_path: String, delete_source: bool = false) -> Dictionary:
+	if dolphin_tool_path == "" or not FileAccess.file_exists(dolphin_tool_path):
+		return {"success": false, "error": "DolphinTool.exe not found for RVZ conversion."}
+	if not FileAccess.file_exists(rvz_path):
+		return {"success": false, "error": "Input RVZ file not found: " + rvz_path}
+
+	var abs_rvz: String = ProjectSettings.globalize_path(rvz_path)
+	var abs_iso: String = ProjectSettings.globalize_path(output_iso_path)
+	DirAccess.make_dir_recursive_absolute(output_iso_path.get_base_dir())
+	var args: Array = ["convert", "-i", abs_rvz, "-o", abs_iso, "-f", "iso"]
+	var res: Dictionary = await SafeArchiveUtils.run_command_async(node, dolphin_tool_path, args)
+	if int(res.get("exit_code", -1)) != 0 or not FileAccess.file_exists(output_iso_path):
+		return {"success": false, "error": "DolphinTool conversion failed: " + str(res.get("output", "")).left(240)}
+	if delete_source:
+		var global_user_dir: String = ProjectSettings.globalize_path("user://").replace("\\", "/").trim_suffix("/")
+		var global_rvz: String = ProjectSettings.globalize_path(rvz_path).replace("\\", "/")
+		if rvz_path.begins_with("user://") or global_rvz.begins_with(global_user_dir):
+			DirAccess.remove_absolute(rvz_path)
+	return {"success": true, "path": output_iso_path}
 
 func convert_rvz_to_iso(rvz_path: String, output_iso_path: String, dolphin_tool_path: String, delete_source: bool = false) -> Dictionary:
 	if dolphin_tool_path == "" or not FileAccess.file_exists(dolphin_tool_path):

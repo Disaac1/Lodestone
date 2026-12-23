@@ -3,8 +3,7 @@ extends RefCounted
 
 const RomCatalogManager = preload("res://scripts/core/rom_catalog_manager.gd")
 
-const CATALOG_PATH: String = "user://rom.json"
-const FALLBACK_CATALOG_PATH: String = "user://roms.json"
+const CATALOG_PATH: String = "user://roms.json"
 
 var presets: Dictionary
 var resolver
@@ -43,7 +42,7 @@ func load_catalog() -> void:
 	catalog = RomCatalogManager.load_catalog()
 
 func _ensure_catalog_file() -> void:
-	if FileAccess.file_exists(CATALOG_PATH) or FileAccess.file_exists(FALLBACK_CATALOG_PATH):
+	if FileAccess.file_exists(CATALOG_PATH):
 		return
 
 	var default_catalog: Dictionary = {}

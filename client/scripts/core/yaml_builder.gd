@@ -72,15 +72,46 @@ static func get_slot_name(player_name: String, game_name: String, total_games: i
 	var tag: String = get_short_game_tag(game_name, custom_tag)
 	return player_name + " (" + tag + ")"
 
-static func compile_yaml(selected_games: Array, active_config_game: String, player_name: String, _room_code: String, config_states: Dictionary, game_presets: Dictionary = {}) -> String:
+static func filter_and_coerce_options(game_options: Dictionary, schema: Dictionary) -> Dictionary:
+	if schema.is_empty() or not schema.has("options") or not (schema["options"] is Array):
+		return game_options
+	var schema_map: Dictionary = {}
+	for opt in schema["options"]:
+		if opt is Dictionary and opt.has("name"):
+			schema_map[str(opt["name"])] = opt
+	if schema_map.is_empty():
+		return game_options
+
+	var filtered: Dictionary = {}
+	for raw_key in game_options.keys():
+		var key: String = str(raw_key)
+		if not schema_map.has(key):
+			# Skip UI-only or obsolete keys not present in the Archipelago schema
+			continue
+		var opt_def: Dictionary = schema_map[key]
+		var opt_type: String = str(opt_def.get("type", "")).to_lower()
+		var val: Variant = game_options[raw_key]
+		if opt_type == "toggle" and not (val is bool):
+			var s_val: String = str(val).to_lower()
+			val = (s_val == "true" or s_val == "1" or s_val == "yes" or s_val == "on")
+		elif opt_type == "range" and (val is int or val is float):
+			var min_v: int = int(opt_def.get("min", val))
+			var max_v: int = int(opt_def.get("max", val))
+			if max_v >= min_v:
+				val = clampi(int(val), min_v, max_v)
+		filtered[key] = val
+	return filtered
+
+static func compile_yaml(selected_games: Array, active_config_game: String, player_name: String, _room_code: String, config_states: Dictionary, game_presets: Dictionary = {}, game_schemas: Dictionary = {}) -> String:
 	if selected_games.is_empty():
 		return ""
 		
 	if selected_games.size() == 1:
 		var game_title: String = str(selected_games[0])
 		var game_options: Dictionary = config_states.get(game_title, {})
+		var schema: Dictionary = game_schemas.get(game_title, {}) if game_schemas.get(game_title) is Dictionary else {}
 		var output: String = _build_yaml_header(player_name, game_title)
-		output += _build_game_options_block(game_title, game_options)
+		output += _build_game_options_block(game_title, filter_and_coerce_options(game_options, schema))
 		return output
 
 	var documents: Array[String] = []
@@ -97,7 +128,8 @@ static func compile_yaml(selected_games: Array, active_config_game: String, play
 		var slot_name: String = get_slot_name(player_name, g_str, selected_games.size(), custom_tag)
 		var doc: String = _build_yaml_header(slot_name, g_str)
 		var game_options: Dictionary = config_states.get(g_str, {})
-		doc += _build_game_options_block(g_str, game_options)
+		var schema: Dictionary = game_schemas.get(g_str, {}) if game_schemas.get(g_str) is Dictionary else {}
+		doc += _build_game_options_block(g_str, filter_and_coerce_options(game_options, schema))
 		documents.append(doc)
 
 	return "\n---\n".join(documents)

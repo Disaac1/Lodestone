@@ -1,6 +1,9 @@
 class_name CustomWorldSyncService
 extends RefCounted
 
+const DownloadService = preload("res://scripts/core/download_service.gd")
+const SafeArchiveUtils = preload("res://scripts/core/safe_archive_utils.gd")
+
 const USER_TOOLS_DIR: String = "user://tools"
 
 var get_destinations_callback: Callable
@@ -142,6 +145,7 @@ func sync_from_server(node: Node, target_games: Array = [], callback: Callable =
 		
 	var http: HTTPRequest = HTTPRequest.new()
 	http.use_threads = true
+	http.timeout = 15.0
 	http.download_chunk_size = 1048576 # 1 MB buffer for maximum download throughput
 	node.add_child(http)
 	
@@ -201,8 +205,9 @@ func _download_next_custom_world(node: Node, worlds: Array, index: int, finish_c
 		return
 
 	var world_info: Dictionary = worlds[index]
-	var fn: String = world_info.get("filename", "")
+	var fn: String = str(world_info.get("filename", "")).get_file()
 	var server_size: int = int(world_info.get("size", 0))
+	var server_sha256: String = str(world_info.get("sha256", "")).strip_edges().to_lower()
 	if fn == "":
 		_download_next_custom_world(node, worlds, index + 1, finish_cb)
 		return
@@ -217,9 +222,11 @@ func _download_next_custom_world(node: Node, worlds: Array, index: int, finish_c
 		if is_valid_apworld(local_file):
 			var fa = FileAccess.open(local_file, FileAccess.READ)
 			if fa:
-				if server_size <= 0 or fa.get_length() == server_size:
-					need_download = false
+				var size_ok: bool = (server_size <= 0 or fa.get_length() == server_size)
 				fa.close()
+				var hash_ok: bool = (server_sha256 == "" or SafeArchiveUtils.calculate_sha256(local_file) == server_sha256)
+				if size_ok and hash_ok:
+					need_download = false
 		else:
 			print("[CustomWorldSyncService] Local apworld '", fn, "' is corrupt; removing and redownloading...")
 			DirAccess.remove_absolute(local_file)
@@ -227,50 +234,42 @@ func _download_next_custom_world(node: Node, worlds: Array, index: int, finish_c
 		if is_valid_apworld(local_bundle_file):
 			var fa = FileAccess.open(local_bundle_file, FileAccess.READ)
 			if fa:
-				if server_size <= 0 or fa.get_length() == server_size:
-					need_download = false
+				var size_ok: bool = (server_size <= 0 or fa.get_length() == server_size)
 				fa.close()
+				var hash_ok: bool = (server_sha256 == "" or SafeArchiveUtils.calculate_sha256(local_bundle_file) == server_sha256)
+				if size_ok and hash_ok:
+					need_download = false
 
 	if not need_download:
 		_download_next_custom_world(node, worlds, index + 1, finish_cb)
 		return
 
-	var temp_download_file: String = user_cw_dir.path_join("temp_" + fn)
-	if FileAccess.file_exists(temp_download_file):
-		DirAccess.remove_absolute(temp_download_file)
-
-	var http: HTTPRequest = HTTPRequest.new()
-	http.use_threads = true
-	http.download_chunk_size = 1048576 # 1 MB buffer for maximum download throughput
-	node.add_child(http)
-	http.download_file = temp_download_file
-	http.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray):
-		http.queue_free()
-		if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
-			if is_valid_apworld(temp_download_file):
+	var temp_download_file: String = user_cw_dir.path_join("temp_" + str(Time.get_ticks_usec()) + "_" + fn)
+	var dl_url: String = _get_backend_url(node) + "/api/custom-worlds/" + fn.uri_encode()
+	DownloadService.download_file(node, dl_url, temp_download_file, func(ok: bool, downloaded_path: String, err_msg: String):
+		if ok:
+			if is_valid_apworld(downloaded_path):
 				if FileAccess.file_exists(local_file):
 					DirAccess.remove_absolute(local_file)
-				var move_err := DirAccess.copy_absolute(temp_download_file, local_file)
+				var move_err := DirAccess.rename_absolute(downloaded_path, local_file)
+				if move_err != OK:
+					move_err = DirAccess.copy_absolute(downloaded_path, local_file)
+					SafeArchiveUtils.cleanup_file(downloaded_path)
 				if move_err == OK:
-					DirAccess.remove_absolute(temp_download_file)
 					print("[CustomWorldSyncService] Downloaded and verified custom world: ", fn)
 				else:
 					print("[CustomWorldSyncService Error] Failed to promote verified custom world: ", fn)
 			else:
 				print("[CustomWorldSyncService Error] Downloaded custom world '", fn, "' failed ZIP verification; removing corrupt download.")
+				SafeArchiveUtils.cleanup_file(downloaded_path)
 		else:
-			print("[CustomWorldSyncService] Failed to download custom world '", fn, "'. Result: ", result, ", HTTP status: ", response_code)
-
-		if FileAccess.file_exists(temp_download_file):
-			DirAccess.remove_absolute(temp_download_file)
+			print("[CustomWorldSyncService] Failed to download custom world '", fn, "': ", err_msg)
+			SafeArchiveUtils.cleanup_file(temp_download_file)
 
 		_download_next_custom_world(node, worlds, index + 1, finish_cb)
-	)
-	var dl_url: String = _get_backend_url(node) + "/api/custom-worlds/" + fn.uri_encode()
-	var err: Error = http.request(dl_url)
-	if err != OK:
-		print("[CustomWorldSyncService] Failed to start custom world download for '", fn, "'. Error: ", err)
-		http.queue_free()
-		if FileAccess.file_exists(temp_download_file):
-			DirAccess.remove_absolute(temp_download_file)
-		_download_next_custom_world(node, worlds, index + 1, finish_cb)
+	, {
+		"timeout": 90.0,
+		"min_bytes": 22,
+		"reject_html": true,
+		"expected_sha256": server_sha256
+	})

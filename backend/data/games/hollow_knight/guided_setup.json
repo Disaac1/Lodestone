@@ -605,6 +605,7 @@
         {
           "type": "dropdown",
           "option_key": "trick_logic_preset",
+          "ui_only": true,
           "label": "Grouped Trick Skips Preset:",
           "choices": [
             {

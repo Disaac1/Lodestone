@@ -8,6 +8,7 @@ signal mode_toggle_requested(use_raw: bool)
 
 var current_step: int = 1
 var current_config: Dictionary = {}
+var _ui_state: Dictionary = {}
 var root_container: VBoxContainer
 var change_callback: Callable
 
@@ -147,8 +148,17 @@ func build_wizard_ui(container: VBoxContainer, on_change_cb: Callable) -> void:
 	content_panel.add_theme_constant_override("separation", 16)
 	container.add_child(content_panel)
 	
-	# Step 3 Live Check Pool Banner
-	if current_step == 3:
+	# Live Check Pool Banner (declarative "show_check_pool": true, fallback to step 3 for legacy presets)
+	var show_pool: bool = false
+	var any_step_declares_pool: bool = false
+	for s_info in steps:
+		if s_info.has("show_check_pool"):
+			any_step_declares_pool = true
+			if int(s_info.get("num", 1)) == current_step and bool(s_info.get("show_check_pool", false)):
+				show_pool = true
+	if not any_step_declares_pool and current_step == 3:
+		show_pool = true
+	if show_pool:
 		render_check_count_card(content_panel)
 		
 	_build_step_content(current_step, content_panel)
@@ -526,7 +536,7 @@ func add_toggle_option(container: VBoxContainer, label_text: String, option_key:
 	)
 	container.add_child(check)
 
-func add_dropdown_option(container: VBoxContainer, label_text: String, option_key: String, choices: Array) -> void:
+func add_dropdown_option(container: VBoxContainer, label_text: String, option_key: String, choices: Array, ui_only: bool = false) -> void:
 	var row = HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 12)
@@ -547,7 +557,8 @@ func add_dropdown_option(container: VBoxContainer, label_text: String, option_ke
 	drop.custom_minimum_size = Vector2(0, 36)
 	if choices.is_empty():
 		return
-	var current_val = str(current_config.get(option_key, choices[0].get("id", choices[0].get("name", ""))))
+	var state_source: Dictionary = _ui_state if ui_only else current_config
+	var current_val = str(state_source.get(option_key, choices[0].get("id", choices[0].get("name", ""))))
 	var selected_idx = 0
 	
 	for i in range(choices.size()):
@@ -562,7 +573,10 @@ func add_dropdown_option(container: VBoxContainer, label_text: String, option_ke
 	drop.item_selected.connect(func(idx):
 		var selected_choice = choices[idx]
 		var val = selected_choice.get("val", selected_choice.get("id", selected_choice.get("name", "")))
-		set_option_value(option_key, val)
+		if ui_only:
+			_ui_state[option_key] = val
+		else:
+			set_option_value(option_key, val)
 		if selected_choice.has("values") and selected_choice["values"] is Dictionary:
 			for k in selected_choice["values"].keys():
 				set_option_value(k, selected_choice["values"][k])
