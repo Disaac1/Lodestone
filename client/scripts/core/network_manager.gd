@@ -76,6 +76,11 @@ func _enter_tree() -> void:
 	Updater.bootstrap_early_updates()
 
 func _ready() -> void:
+	var env_url: String = OS.get_environment("LODESTONE_SERVER_URL").strip_edges()
+	if env_url == "":
+		env_url = OS.get_environment("WAYFINDER_SERVER_URL").strip_edges()
+	if env_url != "":
+		server_url = env_url
 	# Disable processing until we actively initiate a connection
 	set_process(false)
 

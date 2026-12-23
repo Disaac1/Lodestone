@@ -44,16 +44,21 @@ class TestYamlTemplatesDownload(unittest.TestCase):
             with zipfile.ZipFile(zip_buffer, "r") as zf:
                 names = zf.namelist()
                 
-                # Check custom folder contents
-                custom_files = [n for n in names if n.startswith("custom/") and n.endswith(".yaml")]
-                self.assertGreaterEqual(len(custom_files), 1, "Should have at least 1 custom template in custom/")
-                
-                # Verify custom roms are in custom/
-                custom_names_lower = [os.path.basename(n).lower() for n in custom_files]
-                self.assertTrue(
-                    any("pokemon black" in n or "metroid fusion" in n or "plants vs" in n for n in custom_names_lower),
-                    f"Expected custom roms in custom/, got: {custom_names_lower}"
+                # Check custom folder contents when custom .apworld files are installed
+                custom_worlds_dir = os.path.join(os.path.dirname(__file__), "..", "archipelago_core", "custom_worlds")
+                has_local_apworlds = os.path.isdir(custom_worlds_dir) and any(
+                    f.endswith(".apworld") for f in os.listdir(custom_worlds_dir)
                 )
+                custom_files = [n for n in names if n.startswith("custom/") and n.endswith(".yaml")]
+                if has_local_apworlds:
+                    self.assertGreaterEqual(len(custom_files), 1, "Should have at least 1 custom template in custom/")
+                    custom_names_lower = [os.path.basename(n).lower() for n in custom_files]
+                    self.assertTrue(
+                        any("pokemon black" in n or "metroid fusion" in n or "plants vs" in n for n in custom_names_lower),
+                        f"Expected custom roms in custom/, got: {custom_names_lower}"
+                    )
+                else:
+                    print("Note: No local .apworld files in custom_worlds/; skipping custom/ template assertion.")
 
                 # Check root templates
                 root_files = [n for n in names if "/" not in n and n.endswith(".yaml")]

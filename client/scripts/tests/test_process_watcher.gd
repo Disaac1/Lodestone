@@ -58,8 +58,8 @@ func _run_suite() -> void:
 	# Test 2: Real process liveness check and watching
 	# -------------------------------------------------------------
 	print("\n[Test 2] Verifying real process lifecycle and liveness check...")
-	# Spawn a real short-lived command process
-	var real_pid: int = OS.create_process("cmd.exe", ["/C", "timeout /T 3 /NOBREAK"])
+	# Spawn a real short-lived command process (cross-platform)
+	var real_pid: int = _spawn_sleep_process(3)
 	_assert_true(real_pid > 0, "Failed to spawn real test process")
 
 	var running_signals: Array = []
@@ -86,8 +86,8 @@ func _run_suite() -> void:
 	# Test 3: Dead/failed process detection without assuming success
 	# -------------------------------------------------------------
 	print("\n[Test 3] Verifying dead process detection (preventing false success assumption)...")
-	# Spawn a process that exits immediately with failure code
-	var dead_pid: int = OS.create_process("cmd.exe", ["/C", "exit 42"])
+	# Spawn a process that exits immediately with failure code (cross-platform)
+	var dead_pid: int = _spawn_exit_process(42)
 	await dummy_node.get_tree().create_timer(0.4).timeout
 
 	var crashed_signals: Array = []
@@ -112,7 +112,7 @@ func _run_suite() -> void:
 	var test_target_game = "Duplicate Guard Game"
 
 	# Register game as running in launcher
-	var active_pid: int = OS.create_process("cmd.exe", ["/C", "timeout /T 4 /NOBREAK"])
+	var active_pid: int = _spawn_sleep_process(4)
 	launcher._process_watcher.track_game(dummy_node, test_target_game, active_pid, [], "", 30000)
 
 	_assert_true(launcher.is_game_running(test_target_game), "Launcher must report game is running")
@@ -212,6 +212,16 @@ func _run_suite() -> void:
 	menu.queue_free()
 	dummy_node.queue_free()
 	_finish()
+
+func _spawn_sleep_process(seconds: int) -> int:
+	if OS.get_name() == "Windows":
+		return OS.create_process("cmd.exe", ["/C", "timeout /T %d /NOBREAK" % seconds])
+	return OS.create_process("sh", ["-c", "sleep %d" % seconds])
+
+func _spawn_exit_process(exit_code: int) -> int:
+	if OS.get_name() == "Windows":
+		return OS.create_process("cmd.exe", ["/C", "exit %d" % exit_code])
+	return OS.create_process("sh", ["-c", "exit %d" % exit_code])
 
 func _finish() -> void:
 	print("\n==================================================================")

@@ -244,6 +244,8 @@ jobs:
 
       - name: Run Godot GDScript Test Runner
         id: run_godot_tests
+        env:
+          LODESTONE_SERVER_URL: ws://localhost:8080
         run: |
           godot --headless --path client -s res://scripts/tests/test_runner.gd --summary-file=godot_test_summary.md
 
