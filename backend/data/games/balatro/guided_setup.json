@@ -1,0 +1,76 @@
+{
+  "game_title": "Balatro",
+  "default_config": {
+    "goal": "beat_decks",
+    "required_decks": 3,
+    "include_decks": ["Red Deck", "Blue Deck", "Yellow Deck", "Green Deck", "Black Deck"],
+    "include_stakes": "white_stake",
+    "death_link": false
+  },
+  "check_calculator": {
+    "base_count": 40,
+    "base_label": "Antes & Shop Checks",
+    "modifiers": []
+  },
+  "required_schema_keys": ["goal"],
+  "steps": [
+    {
+      "num": 1,
+      "title": "1. Presets & Goal",
+      "description": "Choose your Balatro multiworld goal and deck pool.",
+      "controls": [
+        {
+          "type": "preset_grid",
+          "columns": 2,
+          "reset_to_defaults": true,
+          "presets": [
+            {
+              "id": "quick_3",
+              "title": "🃏 Quick Run (3 Decks)",
+              "desc": "Win 3 decks on White Stake for a brisk multiworld.",
+              "values": { "goal": "beat_decks", "required_decks": 3, "include_stakes": "white_stake" }
+            },
+            {
+              "id": "long_5",
+              "title": "🔥 Longer Run (5 Decks)",
+              "desc": "Win 5 decks up to Green Stake.",
+              "values": { "goal": "beat_decks", "required_decks": 5, "include_stakes": "green_stake" }
+            }
+          ]
+        },
+        { "type": "separator" },
+        {
+          "type": "slider",
+          "option_key": "required_decks",
+          "label": "Decks Required to Goal",
+          "min": 1,
+          "max": 15,
+          "step": 1
+        },
+        {
+          "type": "dropdown",
+          "option_key": "include_stakes",
+          "label": "Stake Difficulty",
+          "choices": [
+            { "id": "white_stake", "title": "White Stake" },
+            { "id": "red_stake", "title": "Red Stake" },
+            { "id": "green_stake", "title": "Green Stake" },
+            { "id": "black_stake", "title": "Black Stake" },
+            { "id": "blue_stake", "title": "Blue Stake" },
+            { "id": "purple_stake", "title": "Purple Stake" },
+            { "id": "orange_stake", "title": "Orange Stake" },
+            { "id": "gold_stake", "title": "Gold Stake" }
+          ]
+        }
+      ]
+    },
+    {
+      "num": 2,
+      "title": "2. Multiworld",
+      "description": "Configure multiworld interaction settings.",
+      "controls": [
+        { "type": "toggle", "option_key": "death_link", "label": "DeathLink (Losing a run sends DeathLink)" }
+      ]
+    }
+  ]
+}

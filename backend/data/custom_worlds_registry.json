@@ -1,4 +1,12 @@
 {
+  "balatro.apworld": {
+    "game": "Balatro",
+    "filename": "balatro.apworld",
+    "repo": "BurndiL/BalatroAP",
+    "release_tag": "latest",
+    "download_url": "https://github.com/BurndiL/BalatroAP/releases/latest/download/balatro.apworld",
+    "description": "Balatro Archipelago World"
+  },
   "hades.apworld": {
     "game": "Hades",
     "filename": "hades.apworld",
@@ -22,6 +30,14 @@
     "release_tag": "latest",
     "download_url": "https://github.com/MetroidFusionAP/MetroidFusionAPWorld/releases/latest/download/metroidfusion.apworld",
     "description": "Metroid Fusion (GBA) Archipelago World"
+  },
+  "mzm.apworld": {
+    "game": "Metroid Zero Mission",
+    "filename": "mzm.apworld",
+    "repo": "lilDavid/Archipelago-Metroid-Zero-Mission",
+    "release_tag": "latest",
+    "download_url": "https://github.com/lilDavid/Archipelago-Metroid-Zero-Mission/releases/latest/download/mzm.apworld",
+    "description": "Metroid: Zero Mission (GBA) Archipelago World"
   },
   "pokemon_bw.apworld": {
     "game": "Pokemon Black and White",

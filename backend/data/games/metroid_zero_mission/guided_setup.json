@@ -1,0 +1,150 @@
+{
+  "game_title": "Metroid Zero Mission",
+  "default_config": {
+    "goal": "mecha_ridley",
+    "metroid_dna_required": 0,
+    "metroid_dna_available": 0,
+    "wall_jump": "enabled",
+    "spring_ball": false,
+    "chozodia_access": "open",
+    "fully_powered_suit": "ruins_test",
+    "logic_difficulty": "normal",
+    "skip_chozodia_stealth": true,
+    "reveal_hidden_blocks": true,
+    "death_link": false
+  },
+  "check_calculator": {
+    "base_count": 100,
+    "base_label": "Zebes & Chozodia Items",
+    "modifiers": []
+  },
+  "required_schema_keys": ["goal", "chozodia_access", "logic_difficulty"],
+  "steps": [
+    {
+      "num": 1,
+      "title": "1. Presets & Goal",
+      "description": "Choose a preset or configure your win condition.",
+      "controls": [
+        {
+          "type": "preset_grid",
+          "columns": 3,
+          "reset_to_defaults": true,
+          "presets": [
+            {
+              "id": "standard",
+              "title": "🚀 Standard Zebes",
+              "desc": "Open Chozodia, skip stealth, and intended normal logic.",
+              "values": {}
+            },
+            {
+              "id": "dna_hunt",
+              "title": "🧬 Metroid DNA Hunt",
+              "desc": "Collect 15 of 20 Metroid DNA to open Mecha Ridley.",
+              "values": { "goal": "metroid_dna", "metroid_dna_required": 15, "metroid_dna_available": 20 }
+            },
+            {
+              "id": "advanced_fast",
+              "title": "⚡ Advanced Skips",
+              "desc": "Advanced logic with shuffled Wall Jump and Spring Ball.",
+              "values": { "logic_difficulty": "advanced", "wall_jump": "shuffled", "spring_ball": true }
+            }
+          ]
+        },
+        { "type": "separator" },
+        {
+          "type": "card_grid",
+          "option_key": "goal",
+          "columns": 2,
+          "items": [
+            { "id": "mecha_ridley", "title": "Defeat Mecha Ridley", "desc": "Classic clear through Chozodia." },
+            { "id": "metroid_dna", "title": "Metroid DNA Hunt", "desc": "Collect required Metroid DNA scattered in the pool." }
+          ]
+        },
+        {
+          "type": "slider",
+          "option_key": "metroid_dna_required",
+          "label": "Metroid DNA Required",
+          "min": 0,
+          "max": 25,
+          "step": 1,
+          "condition": { "option_key": "goal", "equals": "metroid_dna" }
+        },
+        {
+          "type": "slider",
+          "option_key": "metroid_dna_available",
+          "label": "Metroid DNA Available",
+          "min": 0,
+          "max": 25,
+          "step": 1,
+          "condition": { "option_key": "goal", "equals": "metroid_dna" }
+        }
+      ]
+    },
+    {
+      "num": 2,
+      "title": "2. World & Mechanics",
+      "show_check_pool": true,
+      "description": "Adjust Chozodia access, Wall Jump, and Suit behavior.",
+      "controls": [
+        {
+          "type": "dropdown",
+          "option_key": "chozodia_access",
+          "label": "Chozodia Access",
+          "choices": [
+            { "id": "open", "title": "Open (Power Bomb anytime)" },
+            { "id": "closed", "title": "Closed (After Mother Brain)" }
+          ]
+        },
+        {
+          "type": "dropdown",
+          "option_key": "wall_jump",
+          "label": "Wall Jump",
+          "choices": [
+            { "id": "enabled", "title": "Enabled" },
+            { "id": "shuffled", "title": "Shuffled Item" },
+            { "id": "enabled_not_logical", "title": "Enabled (Out of Logic)" },
+            { "id": "disabled", "title": "Disabled" }
+          ]
+        },
+        {
+          "type": "dropdown",
+          "option_key": "fully_powered_suit",
+          "label": "Fully Powered Suit",
+          "choices": [
+            { "id": "ruins_test", "title": "Ruins Test Reward" },
+            { "id": "shuffled", "title": "Shuffled" },
+            { "id": "start_with", "title": "Start With" }
+          ]
+        },
+        { "type": "toggle", "option_key": "spring_ball", "label": "Shuffle Spring Ball" }
+      ]
+    },
+    {
+      "num": 3,
+      "title": "3. Logic & QoL",
+      "description": "Set logic difficulty and quality-of-life tweaks.",
+      "controls": [
+        {
+          "type": "dropdown",
+          "option_key": "logic_difficulty",
+          "label": "Logic Difficulty",
+          "choices": [
+            { "id": "simple", "title": "Simple (Beginner)" },
+            { "id": "normal", "title": "Normal (Intended)" },
+            { "id": "advanced", "title": "Advanced (Sequence Breaks)" }
+          ]
+        },
+        { "type": "toggle", "option_key": "skip_chozodia_stealth", "label": "Skip Zero Suit Stealth Section" },
+        { "type": "toggle", "option_key": "reveal_hidden_blocks", "label": "Reveal Hidden Blocks" }
+      ]
+    },
+    {
+      "num": 4,
+      "title": "4. Multiworld",
+      "description": "Configure multiworld interaction settings.",
+      "controls": [
+        { "type": "toggle", "option_key": "death_link", "label": "DeathLink" }
+      ]
+    }
+  ]
+}

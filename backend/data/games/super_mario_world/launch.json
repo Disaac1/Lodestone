@@ -1,0 +1,47 @@
+{
+  "game_name": "Super Mario World",
+  "short_tag": "SMW",
+  "aliases": [
+    "smw",
+    "super_mario_world",
+    "Super Mario World (USA)"
+  ],
+  "support_tier": 1,
+  "launch_mode": "ap_client",
+  "patch_extension": ".apsmw",
+  "patch_extension_aliases": [
+    ".apsmw",
+    ".sfc"
+  ],
+  "client_tool": "archipelago_client",
+  "client_component": "SNI Client",
+  "emulator_tool": "bizhawk",
+  "auto_launch_emulator": true,
+  "emulator_core": "BSNESv115+",
+  "emulator_lua": "{tools_dir}/Archipelago/SNI/lua/Connector.lua",
+  "required_rom": "Super Mario World (USA).sfc",
+  "rom_aliases": [
+    "Super Mario World (USA).sfc",
+    "Super Mario World.sfc",
+    "SMW.sfc"
+  ],
+  "rom_hashes": {
+    "md5": "cdd3c8c37322978ca8669b34bc89c804"
+  },
+  "host_yaml": {
+    "smw_options": {
+      "rom_file": "{rom_path}"
+    },
+    "sni_options": {
+      "sni_path": "SNI",
+      "snes_rom_start": false
+    }
+  },
+  "auto_connect": true,
+  "tracker": {
+    "supported": true,
+    "pack_name": "Super Mario World AP Tracker",
+    "auto_tracking": true
+  },
+  "install_instructions": "Tier 1 Full Support: Click Launch to automatically configure your USA SFC ROM, start the Archipelago SNI Client, auto-launch BizHawk with the SNI connector, and connect to the multiworld server."
+}

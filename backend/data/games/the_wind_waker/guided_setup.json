@@ -1,0 +1,152 @@
+{
+  "game_title": "The Wind Waker",
+  "default_config": {
+    "progression_dungeons": "standard",
+    "progression_tingle_chests": false,
+    "progression_dungeon_secrets": false,
+    "progression_puzzle_secret_caves": true,
+    "progression_combat_secret_caves": false,
+    "progression_savage_labyrinth": false,
+    "progression_great_fairies": true,
+    "progression_short_sidequests": false,
+    "progression_long_sidequests": false,
+    "progression_spoils_trading": false,
+    "progression_minigames": false,
+    "progression_battlesquid": false,
+    "progression_free_gifts": true,
+    "progression_mail": false,
+    "progression_platforms_rafts": false,
+    "progression_submarines": false,
+    "progression_eye_reef_chests": false,
+    "progression_big_octos_gunboats": false,
+    "progression_triforce_charts": false,
+    "progression_treasure_charts": false,
+    "progression_expensive_purchases": true,
+    "progression_island_puzzles": false,
+    "progression_misc": true,
+    "swift_sail": true,
+    "instant_text_boxes": true,
+    "reveal_full_sea_chart": true,
+    "skip_rematch_bosses": true,
+    "add_shortcut_warps_between_dungeons": false,
+    "required_bosses": false,
+    "num_required_bosses": 4,
+    "sword_mode": "start_with_sword",
+    "death_link": false
+  },
+  "check_calculator": {
+    "base_count": 70,
+    "base_label": "Core Islands & Dungeons",
+    "modifiers": [
+      { "key": "progression_puzzle_secret_caves", "label": "Puzzle Secret Caves", "values": { "true": 16 } },
+      { "key": "progression_great_fairies", "label": "Great Fairies", "values": { "true": 10 } },
+      { "key": "progression_savage_labyrinth", "label": "Savage Labyrinth", "values": { "true": 2 } },
+      { "key": "progression_platforms_rafts", "label": "Platforms & Rafts", "values": { "true": 30 } },
+      { "key": "progression_submarines", "label": "Submarines", "values": { "true": 6 } },
+      { "key": "progression_treasure_charts", "label": "Treasure Charts", "values": { "true": 41 } }
+    ]
+  },
+  "required_schema_keys": ["progression_dungeons", "swift_sail"],
+  "steps": [
+    {
+      "num": 1,
+      "title": "1. Presets",
+      "description": "Choose a quick preset for your Great Sea adventure.",
+      "controls": [
+        {
+          "type": "preset_grid",
+          "columns": 3,
+          "reset_to_defaults": true,
+          "presets": [
+            {
+              "id": "standard",
+              "title": "⛵ Standard Sea",
+              "desc": "Balanced checks with Swift Sail, instant text, and full sea chart.",
+              "values": {}
+            },
+            {
+              "id": "fast_bosses",
+              "title": "⚔️ Required Bosses (4)",
+              "desc": "Race 4 required bosses with shortcut warps and rematch skip.",
+              "values": { "required_bosses": true, "num_required_bosses": 4, "add_shortcut_warps_between_dungeons": true }
+            },
+            {
+              "id": "charts_full",
+              "title": "🗺️ All Checks",
+              "desc": "Adds platforms, submarines, eye reefs, and treasure charts.",
+              "values": { "progression_platforms_rafts": true, "progression_submarines": true, "progression_eye_reef_chests": true, "progression_treasure_charts": true, "progression_short_sidequests": true }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "num": 2,
+      "title": "2. Check Pools",
+      "show_check_pool": true,
+      "description": "Pick which Great Sea locations can contain progression items.",
+      "controls": [
+        {
+          "type": "dropdown",
+          "option_key": "progression_dungeons",
+          "label": "Dungeon Mode",
+          "choices": [
+            { "id": "standard", "title": "Standard" },
+            { "id": "race", "title": "Race Mode" },
+            { "id": "disabled", "title": "Disabled" }
+          ]
+        },
+        { "type": "toggle", "option_key": "progression_puzzle_secret_caves", "label": "Puzzle Secret Caves" },
+        { "type": "toggle", "option_key": "progression_combat_secret_caves", "label": "Combat Secret Caves" },
+        { "type": "toggle", "option_key": "progression_savage_labyrinth", "label": "Savage Labyrinth" },
+        { "type": "toggle", "option_key": "progression_great_fairies", "label": "Great Fairies" },
+        { "type": "toggle", "option_key": "progression_free_gifts", "label": "Free Gifts" },
+        { "type": "toggle", "option_key": "progression_expensive_purchases", "label": "Expensive Purchases (Beedle/Auction)" },
+        { "type": "toggle", "option_key": "progression_platforms_rafts", "label": "Platforms & Rafts" },
+        { "type": "toggle", "option_key": "progression_submarines", "label": "Submarines" },
+        { "type": "toggle", "option_key": "progression_treasure_charts", "label": "Treasure Charts" },
+        { "type": "toggle", "option_key": "progression_triforce_charts", "label": "Triforce Charts" }
+      ]
+    },
+    {
+      "num": 3,
+      "title": "3. QoL & Combat",
+      "description": "Adjust sailing, text speed, sword mode, and boss settings.",
+      "controls": [
+        { "type": "toggle", "option_key": "swift_sail", "label": "Swift Sail" },
+        { "type": "toggle", "option_key": "instant_text_boxes", "label": "Instant Text Boxes" },
+        { "type": "toggle", "option_key": "reveal_full_sea_chart", "label": "Reveal Full Sea Chart" },
+        { "type": "toggle", "option_key": "skip_rematch_bosses", "label": "Skip Ganon's Tower Boss Rematches" },
+        { "type": "toggle", "option_key": "add_shortcut_warps_between_dungeons", "label": "Dungeon Shortcut Warps" },
+        { "type": "toggle", "option_key": "required_bosses", "label": "Enable Required Bosses Mode" },
+        {
+          "type": "slider",
+          "option_key": "num_required_bosses",
+          "label": "Number of Required Bosses",
+          "min": 1,
+          "max": 6,
+          "step": 1,
+          "condition": { "option_key": "required_bosses", "truthy": true }
+        },
+        {
+          "type": "dropdown",
+          "option_key": "sword_mode",
+          "label": "Sword Mode",
+          "choices": [
+            { "id": "start_with_sword", "title": "Start with Hero's Sword" },
+            { "id": "no_starting_sword", "title": "No Starting Sword" },
+            { "id": "swordless", "title": "Swordless" }
+          ]
+        }
+      ]
+    },
+    {
+      "num": 4,
+      "title": "4. Multiworld",
+      "description": "Configure multiworld interaction settings.",
+      "controls": [
+        { "type": "toggle", "option_key": "death_link", "label": "DeathLink" }
+      ]
+    }
+  ]
+}

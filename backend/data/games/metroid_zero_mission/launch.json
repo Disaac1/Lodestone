@@ -1,0 +1,38 @@
+{
+  "game_name": "Metroid Zero Mission",
+  "short_tag": "MZM",
+  "aliases": [
+    "Metroid: Zero Mission",
+    "mzm",
+    "metroid_zero_mission"
+  ],
+  "support_tier": 1,
+  "launch_mode": "ap_client",
+  "patch_extension": ".apmzm",
+  "patch_extension_aliases": [
+    ".apmzm",
+    ".apgba"
+  ],
+  "client_tool": "archipelago_client",
+  "client_component": "BizHawk Client",
+  "emulator_tool": "bizhawk",
+  "required_rom": "Metroid - Zero Mission (USA).gba",
+  "rom_aliases": [
+    "Metroid - Zero Mission (USA).gba",
+    "Metroid Zero Mission (USA).gba",
+    "Metroid Zero Mission.gba"
+  ],
+  "host_yaml": {
+    "metroidzeromission_options": {
+      "rom_file": "{rom_path}",
+      "rom_start": true
+    }
+  },
+  "auto_connect": true,
+  "tracker": {
+    "supported": true,
+    "pack_name": "Metroid Zero Mission AP Tracker",
+    "auto_tracking": true
+  },
+  "install_instructions": "Tier 1 Full Support: Click Launch to prepare your USA GBA ROM, sync the custom mzm.apworld, and launch BizHawk connected to the multiworld server."
+}

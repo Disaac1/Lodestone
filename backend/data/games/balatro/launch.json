@@ -1,0 +1,31 @@
+{
+  "game_name": "Balatro",
+  "short_tag": "Balatro",
+  "aliases": [
+    "balatro"
+  ],
+  "support_tier": 2,
+  "launch_mode": "direct",
+  "executable_name": "Balatro.exe",
+  "sub_folders": [
+    "Balatro"
+  ],
+  "steam_appid": "2379780",
+  "prefer_steam_protocol": true,
+  "packages": [
+    {
+      "name": "BalatroAP Mod",
+      "download_url": "https://github.com/BurndiL/BalatroAP/releases/latest/download/BalatroAP.zip",
+      "check_file": "Mods/BalatroAP/main.lua",
+      "extract_target": "{appdata}/Balatro/Mods/BalatroAP"
+    }
+  ],
+  "clipboard_action": "copy_server_address",
+  "auto_connect": true,
+  "tracker": {
+    "supported": true,
+    "pack_name": "Balatro AP Tracker",
+    "auto_tracking": true
+  },
+  "install_instructions": "Tier 2 Support: Requires Lovely and Steamodded installed for Balatro. Lodestone copies your server connection details to the clipboard and launches Balatro — switch to the 'Archipelago' profile in-game and paste your connection info."
+}

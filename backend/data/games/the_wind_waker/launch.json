@@ -1,0 +1,44 @@
+{
+  "game_name": "The Wind Waker",
+  "short_tag": "WW",
+  "aliases": [
+    "The Legend of Zelda: The Wind Waker",
+    "Wind Waker",
+    "tww",
+    "the_wind_waker"
+  ],
+  "support_tier": 1,
+  "launch_mode": "ap_client",
+  "patch_extension": ".aptww",
+  "client_tool": "archipelago_client",
+  "client_component": "TWW Client",
+  "emulator_tool": "dolphin",
+  "required_rom": "The Legend of Zelda - The Wind Waker (USA).iso",
+  "rom_aliases": [
+    "Legend of Zelda, The - The Wind Waker (USA).iso",
+    "The Wind Waker (USA).iso",
+    "GZLE01.iso",
+    "The Legend of Zelda - The Wind Waker (USA).rvz",
+    "Legend of Zelda, The - The Wind Waker (USA).rvz",
+    "GZLE01.rvz"
+  ],
+  "rom_hashes": {
+    "md5": "d8e4d45af2032a081a0f446384e9261b"
+  },
+  "host_yaml": {
+    "tww_options": {
+      "iso_file": "{rom_path}",
+      "dolphin_settings": {
+        "path": "{dolphin_path}",
+        "auto_start": true
+      }
+    }
+  },
+  "auto_connect": true,
+  "tracker": {
+    "supported": true,
+    "pack_name": "The Wind Waker AP Tracker",
+    "auto_tracking": true
+  },
+  "install_instructions": "Tier 1 Full Support: Click Launch to configure your USA Wind Waker ISO (or auto-convert RVZ), prepare Dolphin, and launch the Archipelago TWW Client connected to the server."
+}

@@ -1,0 +1,166 @@
+{
+  "game_title": "Super Mario World",
+  "default_config": {
+    "goal": "bowser",
+    "bosses_required": 7,
+    "max_number_yoshi_eggs": 50,
+    "percentage_of_yoshi_eggs": 70,
+    "dragon_coin_checks": false,
+    "3up_moon_checks": false,
+    "hidden_1up_checks": false,
+    "bonus_block_checks": false,
+    "blocksanity": false,
+    "level_shuffle": false,
+    "exclude_special_zone": false,
+    "boss_shuffle": "none",
+    "bowser_castle_doors": "vanilla",
+    "bowser_castle_rooms": "vanilla",
+    "death_link": false
+  },
+  "check_calculator": {
+    "base_count": 96,
+    "base_label": "Level Exits",
+    "modifiers": [
+      { "key": "dragon_coin_checks", "label": "Dragon Coins", "values": { "true": 60 } },
+      { "key": "3up_moon_checks", "label": "3-Up Moons", "values": { "true": 7 } },
+      { "key": "hidden_1up_checks", "label": "Hidden 1-Ups", "values": { "true": 30 } },
+      { "key": "bonus_block_checks", "label": "Bonus Blocks", "values": { "true": 25 } }
+    ]
+  },
+  "required_schema_keys": ["goal", "bosses_required"],
+  "steps": [
+    {
+      "num": 1,
+      "title": "1. Presets & Goal",
+      "description": "Choose a quick preset or pick your win condition.",
+      "controls": [
+        {
+          "type": "preset_grid",
+          "columns": 3,
+          "reset_to_defaults": true,
+          "presets": [
+            {
+              "id": "standard",
+              "title": "🏰 Standard Bowser",
+              "desc": "Defeat 7 Koopalings/Reznor bosses and clear Bowser's Castle.",
+              "values": { "goal": "bowser", "bosses_required": 7 }
+            },
+            {
+              "id": "yoshi_hunt",
+              "title": "🥚 Yoshi Egg Hunt",
+              "desc": "Collect 35 of 50 Yoshi Eggs across Dinosaur Land.",
+              "values": { "goal": "yoshi_egg_hunt", "max_number_yoshi_eggs": 50, "percentage_of_yoshi_eggs": 70 }
+            },
+            {
+              "id": "fast_chaos",
+              "title": "⚡ Fast Level Shuffle",
+              "desc": "5 bosses, fast Bowser's Castle, Dragon Coins & shuffled levels.",
+              "values": { "goal": "bowser", "bosses_required": 5, "bowser_castle_doors": "fast", "dragon_coin_checks": true, "level_shuffle": true }
+            }
+          ]
+        },
+        { "type": "separator" },
+        {
+          "type": "card_grid",
+          "option_key": "goal",
+          "columns": 2,
+          "items": [
+            { "id": "bowser", "title": "Defeat Bowser", "desc": "Clear the required bosses and defeat Bowser." },
+            { "id": "yoshi_egg_hunt", "title": "Yoshi Egg Hunt", "desc": "Collect enough Yoshi Eggs scattered in the multiworld." }
+          ]
+        },
+        {
+          "type": "slider",
+          "option_key": "bosses_required",
+          "label": "Bosses Required",
+          "min": 0,
+          "max": 11,
+          "step": 1,
+          "condition": { "option_key": "goal", "equals": "bowser" }
+        },
+        {
+          "type": "slider",
+          "option_key": "max_number_yoshi_eggs",
+          "label": "Total Yoshi Eggs in Pool",
+          "min": 10,
+          "max": 255,
+          "step": 5,
+          "condition": { "option_key": "goal", "equals": "yoshi_egg_hunt" }
+        },
+        {
+          "type": "slider",
+          "option_key": "percentage_of_yoshi_eggs",
+          "label": "Yoshi Eggs Required (%)",
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "suffix": "%",
+          "condition": { "option_key": "goal", "equals": "yoshi_egg_hunt" }
+        }
+      ]
+    },
+    {
+      "num": 2,
+      "title": "2. Checks & Pool",
+      "show_check_pool": true,
+      "description": "Select which extra collectibles become multiworld checks.",
+      "controls": [
+        { "type": "toggle", "option_key": "dragon_coin_checks", "label": "Dragon Coin Checks" },
+        { "type": "toggle", "option_key": "3up_moon_checks", "label": "3-Up Moon Checks" },
+        { "type": "toggle", "option_key": "hidden_1up_checks", "label": "Hidden 1-Up Checks" },
+        { "type": "toggle", "option_key": "bonus_block_checks", "label": "Bonus Block Checks" },
+        { "type": "toggle", "option_key": "blocksanity", "label": "Blocksanity (adds many checks)" }
+      ]
+    },
+    {
+      "num": 3,
+      "title": "3. Shuffle & Castle",
+      "description": "Configure level shuffling, bosses, and Bowser's Castle layout.",
+      "controls": [
+        { "type": "toggle", "option_key": "level_shuffle", "label": "Shuffle Levels" },
+        { "type": "toggle", "option_key": "exclude_special_zone", "label": "Exclude Special Zone" },
+        {
+          "type": "dropdown",
+          "option_key": "boss_shuffle",
+          "label": "Boss Shuffle",
+          "choices": [
+            { "id": "none", "title": "None (Vanilla)" },
+            { "id": "simple", "title": "Simple" },
+            { "id": "full", "title": "Full" },
+            { "id": "singularity", "title": "Singularity" }
+          ]
+        },
+        {
+          "type": "dropdown",
+          "option_key": "bowser_castle_doors",
+          "label": "Bowser's Castle Doors",
+          "choices": [
+            { "id": "vanilla", "title": "Vanilla" },
+            { "id": "fast", "title": "Fast" },
+            { "id": "slow", "title": "Slow" }
+          ]
+        },
+        {
+          "type": "dropdown",
+          "option_key": "bowser_castle_rooms",
+          "label": "Bowser's Castle Rooms",
+          "choices": [
+            { "id": "vanilla", "title": "Vanilla" },
+            { "id": "random_two_room", "title": "Random (2 Rooms)" },
+            { "id": "random_five_room", "title": "Random (5 Rooms)" },
+            { "id": "gauntlet", "title": "Gauntlet" },
+            { "id": "labyrinth", "title": "Labyrinth" }
+          ]
+        }
+      ]
+    },
+    {
+      "num": 4,
+      "title": "4. Multiworld",
+      "description": "Configure multiworld interaction settings.",
+      "controls": [
+        { "type": "toggle", "option_key": "death_link", "label": "DeathLink" }
+      ]
+    }
+  ]
+}
